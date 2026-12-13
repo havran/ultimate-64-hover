@@ -251,7 +251,8 @@ holds the start up code). What changed:
   floor(dx * 256 / dy) from a 4 KB table at `$8000-$8fff`, built at start. Same
   result as the division, no change of the picture.
 
-Not tried on a real Ultimate yet.
+Real Ultimate 64-II, `ship8.prg` (13 Dec 2026): 50 frames/s synced (523 frames in
+10.42 s), 88 to 93 free running (5 samples); the first build ran at 74 to 84.
 
 ## Notes
 

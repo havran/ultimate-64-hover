@@ -78,6 +78,28 @@ vo VICE a na konci skúška na skutočnom stroji.
 | 7 | Zvuky (SID) | laser, zásah, výbuch |
 | 8 | Ladenie na stroji, NTSC | drží snímkovú frekvenciu |
 
+## Stav (koniec 13. 12. 2026): etapa 1 rozpracovaná
+
+Hotové: referencia obrazovky `ref/game.py` (výhľad, texty, prístroje, zameriavač),
+rozloženie odsúhlasené. `ref/scene.py` vie kresliť do výrezu. 6502 časť ešte nie je.
+
+Ďalšie kroky:
+
+1. `game.asm`: `GAME = 1`, `VIEWER = 1` a `.include "ship.asm"`, aby sa demá
+   nezmenili (porovnať `.prg` bajt po bajte). `run_test.build` musí aj preň volať
+   `gen_ship`.
+2. `poly16.asm`: konštanty `VTOP`/`VBOT` (demá 0/100, hra 8/76) v `clamp_row` a
+   `edge16`; `SCR_CY` 42 pre hru.
+3. `hud.asm` na `$9000` (pod `$4000` je len asi 1,4 KB): prístroje a popisky do
+   oboch bufferov pri štarte, názov cieľa, FPS a zameriavač v každej snímke.
+4. Raster split: prerušenie na linke 65 počká na 66 a zapne multicolor (`$D016` =
+   `$18`), na linke 202 počká na 203 a zapne hires (`$08`), na 251 ostáva počítadlo
+   snímok.
+5. `gen_ship.py`: `hud.inc` (font, prístroje), objekty z `ref/game.py`, v záznamoch
+   modelov pre hru čísla znakov namiesto posunov.
+6. `run_game_test.py` (celá bitmapa a farby, orezanie hore a dole) a
+   `vice/run_vice.py --game`.
+
 ## Rozpočet
 
 **Pamäť:** voľných je asi 19 KB (zo zostavenia po optimalizáciách). Pod `$4000`

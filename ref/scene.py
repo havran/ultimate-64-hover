@@ -189,7 +189,7 @@ def used_vertices(faces, levels):
     return sorted({i for (ids, _, _, _), level in zip(faces, levels) if level for i in ids})
 
 
-def transform(angles, pos, model=None):
+def transform(angles, pos, model=None, cy=R.SCR_CY):
     """Screen coordinates of all vertices and the level of every face (0 = hidden).
 
     model is (vertices, faces), default the ship of this file.
@@ -203,7 +203,7 @@ def transform(angles, pos, model=None):
         assert ZMIN <= z <= ZMAX and abs(x) <= 511 and abs(y) <= 511, (pos, x, y, z)
         r = RECIP[z]
         sx.append(R.SCR_CX + R.project(x, r))
-        sy.append(R.SCR_CY + R.project(y, r))
+        sy.append(cy + R.project(y, r))
     light_model = [R.dot3(cols[j], R.LIGHT) for j in range(3)]
     eye, shift = camera(cols, pos)
     levels = []
@@ -218,7 +218,7 @@ def transform(angles, pos, model=None):
 
 # ---------------------------------------------------------------- rasterizer
 
-def draw_poly(img, pts, level, spans=None):
+def draw_poly(img, pts, level, spans=None, top=0, bottom=H):
     """Like raster.draw_poly, but vertices may lie outside the screen, and the side
     of an edge follows from its direction: a visible polygon runs clockwise on
     screen, so edges going down bound it on the right, edges going up on the left.
@@ -227,7 +227,7 @@ def draw_poly(img, pts, level, spans=None):
     spans, if given, collects per character row the first and last column touched.
     """
     ys = [p[1] for p in pts]
-    ymin, ymax = max(0, min(ys)), min(H, max(ys))
+    ymin, ymax = max(top, min(ys)), min(bottom, max(ys))
     if ymin >= ymax:
         return
     left = [255] * H
@@ -243,9 +243,9 @@ def draw_poly(img, pts, level, spans=None):
         if x1 < x0:
             slope = -slope
         x = (x0 << 8) + 128
-        if y0 < 0:
-            x += slope * -y0
-        for y in range(max(y0, 0), min(y1, H)):
+        if y0 < top:
+            x += slope * (top - y0)
+        for y in range(max(y0, top), min(y1, bottom)):
             side[y] = max(0, min(W, x >> 8))
             x += slope
     for y in range(ymin, ymax):
@@ -273,24 +273,25 @@ RAMPS = [0xBF,   # grey
 WHITE = 1
 
 
-def render(poses, ids=None, models=None, ramps=None):
+def render(poses, ids=None, models=None, ramps=None, view=(0, H, R.SCR_CY)):
     """Draw objects given as (angles, position), already in drawing order.
 
     ids are the ship numbers (for the colour), default 0, 1, ... Returns the
     logical image, the number of polygons and {screen offset: colour byte} for
     every cell that gets written; a later (nearer) ship overwrites earlier ones.
     models (one per pose) replace the ship, ramps (one per pose) the colours of ids.
+    view is (first row, row after the last, centre row of the projection).
     """
     img = R.blank()
     polygons = 0
     cells = {}
     for n, (angles, pos) in enumerate(poses):
         model = models[n] if models else (VERTS, FACES)
-        sx, sy, levels = transform(angles, pos, model)
+        sx, sy, levels = transform(angles, pos, model, view[2])
         spans = {}
         for (idx, _, _, _), level in zip(model[1], levels):
             if level:
-                draw_poly(img, [(sx[k], sy[k]) for k in idx], level, spans)
+                draw_poly(img, [(sx[k], sy[k]) for k in idx], level, spans, view[0], view[1])
                 polygons += 1
         ramp = ramps[n] if ramps else RAMPS[ids[n] if ids else n]
         for row, (first, last) in spans.items():
