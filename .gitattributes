@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.prg binary
+# the Oolite files stay byte for byte as downloaded
+*.dat -text
