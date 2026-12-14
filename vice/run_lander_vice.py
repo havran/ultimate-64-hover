@@ -1,0 +1,109 @@
+"""Check lander.prg in VICE (x64sc): start the program from the monitor with stub
+ROMs (no real ROMs needed), freeze after frame n, screenshot, compare every pixel
+and colour with ref/lander.py.
+
+    python vice/run_lander_vice.py [--cells] [--ntsc] [frame ...]     default frames: 112 113
+
+Needs x64sc and xvfb-run on the PATH (Linux). Screenshots are written next to this script.
+"""
+import os
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, ROOT)
+import run_lander_test as LT  # noqa: E402  (sets up the paths)
+import lander as L  # noqa: E402
+from run_vice import read_png  # noqa: E402
+
+STUB = os.path.join(ROOT, "build", "stubrom")
+
+
+def stub_roms():
+    os.makedirs(STUB, exist_ok=True)
+    kernal = bytearray(8192)
+    kernal[0:3] = b"\x4c\x00\xe0"                   # $e000: jmp $e000
+    for vec in (0x1FFA, 0x1FFC, 0x1FFE):             # NMI, reset, IRQ -> $e000
+        kernal[vec:vec + 2] = b"\x00\xe0"
+    for name, data in (("kernal.rom", kernal), ("basic.rom", bytes(8192)), ("chargen.rom", bytes(4096))):
+        with open(os.path.join(STUB, name), "wb") as f:
+            f.write(data)
+
+
+def build(name, n, cells):
+    LT.gen_lander.main(12, 10)
+    prg = os.path.join(LT.T.BUILD, name + ".prg")
+    start = max(0, (n - 2) & ~1)     # even start: buffer A shows even frames from it
+    lbl = prg[:-4] + ".lbl"
+    subprocess.run([LT.ASM, "-a", "-q", "lander.asm", "-o", prg, "-l", lbl, "-D", "SHOWFPS=0",
+                    "-D", "CELLS=%d" % cells, "-D", "STARTFRAME=%d" % start, "-D", "STOPAT=%d" % n],
+                   cwd=ROOT, check=True)
+    halt = next(int(line.split("$")[1], 16) for line in open(lbl) if line.split("=")[0].strip() == "halt")
+    return prg, n - start, halt
+
+
+def compare(shot, want):
+    """Find the 320x200 display window; every colour number must map to one RGB and back."""
+    rows = read_png(shot)
+    height, width = len(rows), len(rows[0])
+    best = None
+    for oy in range(height - 199):
+        for ox in range(width - 319):
+            seen, back, bad = {}, {}, 0
+            for y in range(200):
+                got = rows[oy + y]
+                for x in range(320):
+                    c, rgb = want[y][x], got[ox + x]
+                    if seen.setdefault(c, rgb) != rgb or back.setdefault(rgb, c) != c:
+                        bad += 1
+                if best is not None and bad >= best[0]:
+                    break
+            else:
+                best = (bad, ox, oy, seen)
+            if best[0] == 0:
+                return best
+    return best
+
+
+def main():
+    args = sys.argv[1:]
+    cells = 1 if "--cells" in args else 0
+    model = "-ntsc" if "--ntsc" in args else "-pal"
+    frames = [int(a) for a in args if a.isdigit()] or [112, 113]
+    stub_roms()
+    failed = False
+    for n in frames:
+        tag = "lander_v%d_frame%d%s" % (2 if cells else 1, n, "_ntsc" if model == "-ntsc" else "")
+        prg, shown, halt = build(tag, n, cells)
+        mon = os.path.join(LT.T.BUILD, tag + ".mon")
+        shot = os.path.join(HERE, tag + ".png")
+        if os.path.exists(shot):
+            os.remove(shot)
+        with open(mon, "w") as f:
+            # stop in the halt loop, let about three more video frames pass (3 cycles per
+            # pass), so that the screenshot shows the buffer flipped in, then take it
+            f.write('load "%s" 0 0801\nbreak %04x\ng 080d\nignore 1 20000\ng\nscreenshot "%s" 2\nquit\n'
+                    % (prg, halt, shot))
+        subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 800x600x24", "x64sc", model,
+                        "-kernal", os.path.join(STUB, "kernal.rom"), "-basic", os.path.join(STUB, "basic.rom"),
+                        "-chargen", os.path.join(STUB, "chargen.rom"), "-drive8type", "0", "+sound", "-warp",
+                        "-VICIIfilter", "0", "-moncommands", mon,
+                        "-limitcycles", str(4000000 + 1400000 * (shown + 2))],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=300)
+        assert os.path.exists(shot), "VICE wrote no screenshot"
+        img, cls, _ = L.render(n)
+        screen = L.cells(cls) if cells else [L.CELL[L.LAND]] * 1000
+        colours = L.colour_image(img, screen)
+        want = [[colours[y // 2][x // 2] for x in range(320)] for y in range(200)]
+        bad, ox, oy, seen = compare(shot, want)
+        print("frame %d (%s, buffer %s): display at (%d,%d), %d wrong pixels, %d colours"
+              % (n, "V2" if cells else "V1", "AB"[shown & 1], ox, oy, bad, len(seen)))
+        failed = failed or bad != 0
+    if failed:
+        sys.exit("VICE output differs from the reference")
+    print("OK")
+
+
+if __name__ == "__main__":
+    main()

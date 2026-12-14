@@ -1,0 +1,592 @@
+; Landscape measurement (step 1 of the hover game): a height map seen by a camera
+; with a fixed orientation, drawn back to front as two triangles per tile.
+; ref/lander.py is the spec; run_lander_test.py compares the two pixel for pixel.
+;
+; Build switches (-D name=value):
+;   TILESX, TILESZ  grid size in tiles (must match gen_lander.py)
+;   CELLS=0|1  V1: 4 fixed colours / V2: colours per cell in screen RAM
+;              (double buffered; a cell takes the class of its centre pixel)
+;   CLEAR=0|1  0: clear the whole back buffer, 1: only the cells drawn the last
+;              time this buffer was used
+;   TEST=1     no VIC setup and no raster wait (py65 harness)
+;   STARTFRAME=n first frame of the camera path
+;   STOPAT=n   freeze after showing frame n (VICE screenshot check)
+;   SHOWFPS=0|1 counter in the corner (default on, off with TEST)
+;   FREERUN=1  start without waiting for the display (SPACE toggles)
+;   TURBO=v    value for the Ultimate speed register $d031, 0 = leave it alone
+; Symbols are not case sensitive in 64tass: keep names distinct from lander.inc.
+
+        .weak
+TEST    = 0
+STOPAT  = -1
+STARTFRAME = 0
+TURBO   = $8f
+TILESX  = 12
+TILESZ  = 10
+CELLS   = 0
+CLEAR   = 1
+        .endweak
+COLOR   = 1                     ; fill.asm: column range per character row
+
+; ------------------------------------------------------------ zero page (from $80)
+; $80-$9e as in ship.asm: used by poly16.asm
+ex0     = $80           ; edge end points, 16 bit signed
+ey0     = $82
+ex1     = $84
+ey1     = $86
+dy16    = $88           ; 2 bytes
+slope   = $8a           ; 3 bytes, 16.8 signed
+xa      = $8d           ; 3 bytes, 16.8 signed
+dvd     = $90           ; 3 bytes: dividend, then quotient
+remd    = $93           ; 2 bytes
+endrow  = $95
+sgn     = $96
+pfirst  = $97           ; current polygon: face_index[pfirst .. plimit-1]
+ymin16  = $98
+ymax16  = $9a
+ma      = $9c           ; 2 bytes: rows above the screen
+plimit  = $9e
+vk      = $9f
+; landscape
+camtx   = $a0           ; camera tile x, z
+camtz   = $a1
+fx      = $a2           ; camera fraction in world units
+fz      = $a3
+zk      = $a4           ; 2 bytes: depth of the corner row
+recip   = $a6           ; 1/z of the row
+sxacc   = $a7           ; 3 bytes: screen x << 8 of the corner, signed
+step    = $aa           ; 2 bytes: x step per column << 8
+hrow    = $ac           ; 2 bytes: height map row
+mx      = $ae           ; map column
+vi      = $af           ; corner being projected
+ccount  = $b0
+krow    = $b1
+tcol    = $b2           ; index into colorder
+fl      = $b3           ; front left corner of the tile
+tilev   = $b4           ; tile map byte: class << 4 | level
+trow    = $b5           ; 2 bytes: tile map row
+ccol    = $b7           ; colour byte being painted
+scrbase = $b8           ; screen RAM page of the back buffer
+sptr    = $b9           ; 2 bytes
+cend    = $bb
+ccnt    = $bc
+cc0     = $bd
+cwid    = $be
+rptr    = $c0           ; 2 bytes
+dbase   = $c2           ; 0 or 50: lists of buffer A or B in dlist
+
+        .include "lib/zp.asm"
+        .include "lib/init.asm"
+        lda #$2f                ; CPU port direction, as the KERNAL leaves it (VICE
+        sta $00                 ; with stub ROMs starts with 0: $01 would not bank)
+        lda #$35
+        sta $01
+        lda #STARTFRAME
+        sta framecnt
+        jsr land_colours
+        jsr qtab_init           ; slopes of short edges
+
+main_loop
+.if !TEST
+        lda #2                  ; timing bar: red while rendering
+        sta $d020
+.fi
+.if CLEAR
+        jsr clear_dirty
+.else
+        jsr clear_back
+.if CELLS
+        jsr clear_cells
+.fi
+.fi
+        jsr draw_land
+.if COUNTER
+        jsr fps_draw
+.fi
+.if !TEST
+        lda #0
+        sta $d020
+        jsr wait_flip
+.if COUNTER
+        jsr frame_shown
+.fi
+.fi
+frame_done
+.if STOPAT >= 0
+        lda framecnt
+        cmp #STOPAT
+        bne +
+halt    jmp halt
++
+.fi
+        lda backhi
+        eor #$80                ; $60 <-> $e0
+        sta backhi
+        inc framecnt
+        jmp main_loop
+
+        .include "lib/video.asm"
+        .include "lib/math.asm"
+
+; screen RAM of both buffers: the land colours, color RAM: colour %11
+land_colours
+        ldx #0
+-       lda #CELL_LAND
+        sta $4000,x
+        sta $4100,x
+        sta $4200,x
+        sta $4300,x
+        sta $c000,x
+        sta $c100,x
+        sta $c200,x
+        sta $c300,x
+        lda #COLOR3
+        sta $d800,x
+        sta $d900,x
+        sta $da00,x
+        sta $db00,x
+        inx
+        bne -
+        rts
+
+; ------------------------------------------------------------ projection
+; corner (TILESX + 1) * row + column (row 0 nearest): 16 bit screen x and y in
+; scrx/scry. x = (CX << 8 - (HALFW + fx) * r + column * TILE * r) >> 8 by adding,
+; y = CY + (CAMH - h) * r >> 8 by quarter squares with r patched in once per row.
+draw_land
+        ldx framecnt
+        lda pathxhi,x
+        sta camtx
+        ldy pathxlo,x
+        lda fract,y
+        sta fx
+        lda pathzhi,x
+        sta camtz
+        ldy pathzlo,x
+        lda fract,y
+        sta fz
+        sec                     ; depth of corner row 0
+        lda #<ZNEAR
+        sbc fz
+        sta zk
+        lda #>ZNEAR
+        sbc #0
+        sta zk+1
+        lda #0
+        sta krow
+        sta vi
+prow    ldx zk                  ; r = 1/z of this row
+        lda zk+1
+        bne +
+        lda recipz0,x
+        jmp ++
++       lda recipz1,x
++       sta recip
+        sta cm1+1               ; patch the row multiply
+        sta cm3+1
+        eor #$ff
+        sta cm2+1
+        sta cm4+1
+        lda #TILE
+        ldy recip
+        jsr umul
+        lda prod
+        sta step
+        lda prod+1
+        sta step+1
+        lda fx
+        clc
+        adc #HALFW
+        ldy recip
+        jsr umul
+        sec                     ; sxacc = CX << 8 - (HALFW + fx) * r
+        lda #0
+        sbc prod
+        sta sxacc
+        lda #SCR_CX
+        sbc prod+1
+        sta sxacc+1
+        lda #0
+        sbc #0
+        sta sxacc+2
+        lda camtz               ; height map row (camtz + krow) & mask
+        clc
+        adc krow
+        and #MAPMASK
+        tax
+        lda maprowlo,x
+        sta hrow
+        lda maprowhi,x
+        clc
+        adc #>HMAP
+        sta hrow+1
+        lda camtx               ; first map column camtx - TILESX/2
+        sec
+        sbc #TILESX / 2
+        and #MAPMASK
+        sta mx
+        lda #TILESX + 1
+        sta ccount
+pcol    ldy mx
+        sec
+        lda #CAMH
+        sbc (hrow),y
+        tay
+        sec
+cm1     lda sqlo,y              ; patched: (CAMH - h) * r >> 8
+cm2     sbc negsqlo,y
+cm3     lda sqhi,y
+cm4     sbc negsqhi,y
+        ldx vi
+        clc
+        adc #<SCR_CY
+        sta scrylo,x
+.if SCR_CY < 0
+        lda #0                  ; carry clear: the sum went below 0
+        sbc #0
+.else
+        lda #0
+        adc #0
+.fi
+        sta scryhi,x
+        lda sxacc+1
+        sta scrxlo,x
+        lda sxacc+2
+        sta scrxhi,x
+        clc
+        lda sxacc
+        adc step
+        sta sxacc
+        lda sxacc+1
+        adc step+1
+        sta sxacc+1
+        lda sxacc+2
+        adc #0
+        sta sxacc+2
+        inx
+        stx vi
+        lda mx
+        clc
+        adc #1
+        and #MAPMASK
+        sta mx
+        dec ccount
+        bne pcol
+        clc                     ; next row: z += TILE
+        lda zk
+        adc #TILE
+        sta zk
+        lda zk+1
+        adc #0
+        sta zk+1
+        inc krow
+        lda krow
+        cmp #TILESZ + 1
+        beq tiles
+        jmp prow
+
+; ------------------------------------------------------------ tiles
+; rows from the back to the front; in a row the outer tiles first (colorder)
+tiles
+.if CELLS
+        lda backhi
+        and #$80
+        ora #$40                ; $4000 (buffer A) or $c000 (buffer B)
+        sta scrbase
+.fi
+        ldx #24                 ; column range per character row: none yet
+-       lda #255
+        sta rowmin,x
+        lda #0
+        sta rowmax,x
+        dex
+        bpl -
+        lda #0
+        sta pfirst
+        lda #3
+        sta plimit
+        lda #TILESZ - 1
+        sta krow
+trowl   lda camtz
+        clc
+        adc krow
+        and #MAPMASK
+        tax
+        lda maprowlo,x
+        sta trow
+        lda maprowhi,x
+        clc
+        adc #>TMAP
+        sta trow+1
+        lda #0
+        sta tcol
+tcoll   ldx tcol
+        lda colorder,x
+        tax                     ; X = column c
+        ldy krow
+        clc
+        adc rowbase,y
+        sta fl
+        txa                     ; map column camtx - TILESX/2 + c
+        clc
+        adc camtx
+        sec
+        sbc #TILESX / 2
+        and #MAPMASK
+        tay
+        lda (trow),y
+        sta tilev
+        and #15
+        sta level
+        lda fl                  ; front left, back left, back right
+        sta face_index
+        clc
+        adc #TILESX + 1
+        sta face_index+1
+        adc #1
+        sta face_index+2
+        jsr draw_polyn
+.if CELLS
+        jsr paint
+.fi
+        lda face_index+2        ; front left, back right, front right
+        sta face_index+1
+        lda fl
+        clc
+        adc #1
+        sta face_index+2
+        jsr draw_polyn
+.if CELLS
+        jsr paint
+.fi
+        inc tcol
+        lda tcol
+        cmp #TILESX
+        bne tcoll
+        dec krow
+        bpl trowl
+        ; remember the drawn cells for clearing this buffer next time
+        jsr set_dbase
+        ldx #24
+-       txa
+        clc
+        adc dbase
+        tay
+        lda rowmin,x
+        sta dlist,y
+        lda rowmax,x
+        sta dlist+25,y
+        dex
+        bpl -
+        rts
+
+; dbase = 0 (buffer A) or 50 (buffer B)
+set_dbase
+        lda #0
+        bit backhi
+        bpl +
+        lda #50
++       sta dbase
+        rts
+
+.if CELLS
+; the cells whose centre pixel (4c+2, 4r+2) the last triangle covered get its class
+paint   lda ymin
+        cmp ymax
+        bcc +
+        rts                     ; nothing drawn
++       lda tilev
+        lsr a
+        lsr a
+        lsr a
+        lsr a
+        tax
+        lda cellbyte,x
+        sta ccol
+        lda #2                  ; first row y >= ymin with y & 3 = 2
+        sec
+        sbc ymin
+        and #3
+        clc
+        adc ymin
+        tax
+pline   cpx ymax
+        bcs pdone
+        ldy right,x
+        lda xc1,y
+        sta cend
+        ldy left,x
+        lda xc1,y
+        cmp cend
+        bcs pnext               ; no centre inside
+        pha
+        txa
+        lsr a
+        lsr a
+        tay
+        lda scrrowlo,y
+        sta sptr
+        lda scrrowhi,y
+        clc
+        adc scrbase
+        sta sptr+1
+        pla
+        tay
+        lda ccol
+-       sta (sptr),y
+        iny
+        cpy cend
+        bne -
+pnext   inx
+        inx
+        inx
+        inx
+        jmp pline
+pdone   rts
+.fi
+
+; ------------------------------------------------------------ clear
+.if CLEAR
+; clear the cells that the last frame in this buffer drew, row by row
+clear_dirty
+        jsr set_dbase
+.if CELLS
+        lda backhi
+        and #$80
+        ora #$40
+        sta scrbase
+.fi
+        lda #24
+        sta ccnt
+cdloop  lda ccnt
+        clc
+        adc dbase
+        tay
+        lda dlist+25,y          ; last column
+        cmp dlist,y             ; untouched rows have max 0 < min 255
+        bcs +
+        jmp cdnext
++       sec
+        sbc dlist,y
+        sta cwid
+        lda dlist,y
+        sta cc0
+        ldx ccnt
+.if CELLS
+        ; the cells' colour back to land
+        lda scrrowlo,x
+        clc
+        adc cc0
+        sta sptr
+        lda scrrowhi,x
+        adc scrbase
+        sta sptr+1
+        ldy cwid
+        lda #CELL_LAND
+-       sta (sptr),y
+        dey
+        bpl -
+.fi
+        txa
+        asl a
+        asl a
+        tay                     ; y = first logical row of the character row
+        ldx cc0
+        lda colofs,x
+        clc
+        adc rowlo,y
+        sta rptr                ; first byte of the run, a multiple of 8
+        lda rowhi,y
+        adc colhi,x
+        adc backhi
+        .for i in range(8)
+        sta cstores + i*3 + 2   ; high bytes of the eight stores
+        .next
+        lda rptr
+        clc
+        .for i in range(8)
+        sta cstores + i*3 + 1
+        .if i < 7
+        adc #1                  ; no carry out of a multiple of 8
+        .fi
+        .next
+        lda cwid
+        cmp #32
+        bcc csmall
+        sbc #32                 ; more than 32 cells: the ones past 256 bytes first
+        asl a
+        asl a
+        asl a
+        tax
+        .for i in range(8)
+        inc cstores + i*3 + 2
+        .next
+        jsr crun
+        .for i in range(8)
+        dec cstores + i*3 + 2
+        .next
+        lda #31
+csmall  asl a
+        asl a
+        asl a
+        tax
+        jsr crun
+cdnext  dec ccnt
+        bmi +
+        jmp cdloop
++       rts
+
+; clear cells X/8 .. 0 of the run; the store addresses are patched
+crun    sec
+cagain  lda #0
+cstores
+        .for i in range(8)
+        sta $ffff,x
+        .next
+        txa
+        sbc #8
+        tax
+        bcs cagain
+        rts
+
+.elsif CELLS
+; every cell of the back buffer's screen RAM back to land
+cellfill .macro
+        ldx #250
+-       sta \1-1,x
+        sta \1+250-1,x
+        sta \1+500-1,x
+        sta \1+750-1,x
+        dex
+        bne -
+        rts
+        .endm
+
+clear_cells
+        lda #CELL_LAND
+        bit backhi
+        bmi +
+        #cellfill $4000
++       #cellfill $c000
+.fi
+
+        .include "poly16.asm"
+        .include "lib/fill.asm"
+        .include "lib/fps.asm"
+
+face_index .fill 3
+rowmin  .fill 25
+rowmax  .fill 25
+dlist   .fill 25, 255           ; cells drawn the last time: first column per
+        .fill 25, 0             ; character row, last column; buffer A, then B
+        .fill 25, 255
+        .fill 25, 0
+scrxlo  .fill NCORN
+scrxhi  .fill NCORN
+scrylo  .fill NCORN
+scryhi  .fill NCORN
+
+        .include "lander.inc"
+        .cerror GEN_TILESX != TILESX || GEN_TILESZ != TILESZ, "run gen_lander.py with the same grid size"
+        .cerror * > $4000, "code and data overlap the screen at $4000"
+        .include "lander_map.inc"

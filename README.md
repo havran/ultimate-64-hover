@@ -83,13 +83,20 @@ python run_ship_test.py         # ships: pixels, colours, clipping (--quick, --p
 python run_viewer_test.py       # viewer: all models, ship counts, keys (--quick)
 python vice/run_vice.py         # real VIC setup in VICE (--ship, --nosync, --ntsc, --precalc)
 python vice/run_vice.py --viewer --model=3 --count=4 0 40
+python run_lander_test.py       # landscape: pixels, screen RAM, cycles (--profile, --budget, --grid=10x8)
+python vice/run_lander_vice.py  # landscape in VICE on Linux, stub ROMs (--cells, frames)
 ```
 
 ## Run on the Ultimate
 
 ```
-pwsh -File run_ultimate.ps1     # asks for the network password, measures frames/s
+pwsh -File run_ultimate.ps1                     # ship.prg, measures frames/s
+pwsh -File run_ultimate.ps1 -Prg lander_v1.prg  # any other program
 ```
+
+The network password comes from `ULTIMATE_PASSWORD` in the environment or in a
+`.env` file (`-EnvFile`, default `.env` next to the script, then the development
+folder); otherwise the script asks for it.
 
 `$d031` only works when "Turbo Control" is "U64 Turbo Registers" or "TurboEnable
 Bit". The script switches it through the REST API (current setting only, not saved
@@ -253,6 +260,134 @@ holds the start up code). What changed:
 
 Real Ultimate 64-II, `ship8.prg` (13 Dec 2026): 50 frames/s synced (523 frames in
 10.42 s), 88 to 93 free running (5 samples); the first build ran at 74 to 84.
+
+## Lander: krajina, krok 1
+
+A measurement, not a game: how much a landscape in the style of the classic hover
+games costs per frame in this engine, and how to colour it. Own design (height
+formula, colours, path); only the general technique is taken from the genre.
+
+Files: `ref/lander.py` (spec), `gen_lander.py` (tables, maps), `lander.asm`,
+`run_lander_test.py` (py65), `vice/run_lander_vice.py` (VICE, Linux, stub ROMs).
+The demos above are unchanged: `cube`, `ship`, `ship5`, `ship8` and `viewer.prg`
+build byte for byte the same (checked by SHA1).
+
+### What it draws
+
+- Grid 12 x 10 tiles (13 x 11 corners), `-D TILESX`, `-D TILESZ` (with
+  `python gen_lander.py X Z`). Rows back to front, in a row the outer tiles first and
+  the tile under the camera last; two triangles per tile, both with the tile's level.
+- **Camera with a fixed orientation** (only moves). Assumption: the deep dives on
+  lander.bbcelite.com could not be read from the sandbox (the proxy reset the
+  connection), so this is not checked against the original. Because nothing turns,
+  a row of corners has one depth: 1/z once per row from a 512 byte table, x by adding
+  `TILE * r` per column (24 bit), y = `(CAMH - h) * r >> 8` by quarter squares with
+  r patched into the code once per row. The horizon comes from the centre of the
+  projection (CY = -20), not from a tilt. Projection costs about 2 % of the frame.
+- Height map 64 x 64 at `$9000` (128 x 128 would need 16 KB, which does not fit next
+  to both VIC banks and the tables): a sum of four sines, below 0 cut to the sea, a
+  3 x 3 tile pad on the path. Tile map 64 x 64 at `$A000`: class (land, sea, pad) and
+  level, computed once, since light and view direction are fixed. Land level: from
+  the slope of the front edge (rising to the right is lit) and the height.
+- Camera path: 256 frames, x and z in 8.8 tile units, crossing fractions of tiles,
+  sea and the pad.
+- **Back faces**: the filler takes the side of an edge from its direction, so a
+  triangle facing away draws nothing at no cost. Drawing them as well (vertex order
+  turned) changes no pixel in all 256 frames (Python reference, measured: on average
+  0.3 such triangles per frame); the camera is above the land, so nearer land always
+  covers them.
+
+### Colour variants
+
+- **V1** (`CELLS=0`): black background, screen RAM `$95` (brown, green) everywhere,
+  color RAM light green. Sea and pad are only other dither levels.
+- **V2** (`CELLS=1`): screen RAM per cell, double buffered (`$4000` / `$C000`),
+  color RAM stays light green. A cell takes the class (land brown/green, sea blue/light
+  blue, pad dark grey/grey) of the triangle that last drew its centre pixel
+  (4c+2, 4r+2), land where nothing did. This is a cheap stand-in for "what covers most
+  of the cell". The bitmap is the same as in V1, so the difference is only the colour.
+- The Ultimate's own RGB palette (said to be changeable at run time) is not used.
+  Whether the documentation for firmware 3.15a mentions it: **not checked**, the
+  documentation host is not reachable from the sandbox.
+
+### Measurements (py65, 1 MHz, no VIC cycle stealing, 256 frames, 12 x 10)
+
+| Variant | avg cycles/frame | max | PAL needs | NTSC needs | load at 48x PAL | at 64x PAL | stock C64 |
+|---|---|---|---|---|---|---|---|
+| V1, clear drawn cells | 977 182 | 1 112 558 | 56.6x | 65.1x | 118 % | 88 % | 0.9 fps |
+| V2, clear drawn cells | 1 038 047 | 1 180 583 | 60.1x | 69.1x | 125 % | 94 % | 0.8 fps |
+| V1, clear all | 984 211 | 1 123 278 | 57.1x | 65.7x | 119 % | 89 % | 0.9 fps |
+| V2, clear all | 1 042 266 | 1 187 344 | 60.4x | 69.5x | 126 % | 94 % | 0.8 fps |
+
+V2 colour: 1.11 % of the `%01`/`%10` pixels have the wrong colour on average, 5.16 %
+in the worst frame (coast and pad edges, mostly in the far rows with small tiles).
+V2 costs about 6 % more cycles (painting the centres 5 %, colour reset in the clear).
+
+Grid sizes, V1, clear drawn cells, worst of 256 frames (py65, measured; build
+before the `$00` setup moved the code by 8 bytes, which changes the counts by less
+than 0.1 %). 10 x 8 also passes the pixel test (64 frames, V1 and V2; V2 wrong
+colour 0.63 % average, 1.67 % worst):
+
+| Grid | avg | max | PAL needs | NTSC needs |
+|---|---|---|---|---|
+| 12 x 10 | 977 524 | 1 112 989 | 56.6x | 65.1x |
+| 12 x 9 | 906 863 | 1 040 970 | 53.0x | 60.9x |
+| 12 x 8 | 829 545 | 975 730 | 49.6x | 57.1x |
+| 10 x 10 | 831 643 | 973 994 | 49.6x | 57.0x |
+| 10 x 8 | 705 479 | 847 564 | 43.1x | 49.6x |
+| 8 x 8 | 570 702 | 705 056 | 35.9x | 41.2x |
+
+Estimate from these (VIC badlines and real turbo not included, both cost extra):
+at 48 MHz PAL 50 Hz the largest of these grids is **10 x 8**; at 64 MHz (the speed
+`ship8.prg` ran at on the Ultimate 64-II) 12 x 10 V1 fits with 12 % reserve and V2
+with 6 %. NTSC 60 Hz at 64 MHz: 10 x 8 (77 %), 12 x 10 does not fit. A stock C64 at
+1 MHz would show about one frame per second.
+
+Profile, V1, 64 frames (py65):
+
+| Routine | cycles/frame | share |
+|---|---|---|
+| fill: row setup | 204 051 | 20.8 % |
+| edge setup and division | 192 610 | 19.6 % |
+| fill: masked edge bytes | 183 504 | 18.7 % |
+| edge walk | 139 267 | 14.2 % |
+| triangle setup (y range, clamp) | 112 987 | 11.5 % |
+| fill: full byte setup | 62 371 | 6.3 % |
+| clear | 36 509 | 3.7 % |
+| projection | 21 125 | 2.1 % |
+| tile loop | 15 451 | 1.6 % |
+| fill: full byte stores | 15 121 | 1.5 % |
+
+V2 adds "colours (screen RAM)" 52 058 cycles (5.0 %) and about 8 000 in the clear.
+The cost is overhead per triangle, per edge and per row span, not area: 240 small
+triangles, 720 edges, short spans; the full byte stores are only 1.5 %.
+
+**Clearing**: the frame draws 613 of 1000 cells on average, but only 35 (max 81)
+hold pixels from the last use of the buffer that the new frame does not cover
+(Python, measured). Clearing only the drawn cells saves just 0.7 % against a full
+clear; a clear of only the uncovered part could save most of the 3.7 %, which is
+not the first thing to do.
+
+### VICE (PAL, x64sc 3.7.1, stub ROMs)
+
+`python vice/run_lander_vice.py 112 113` and `--cells`: 0 wrong pixels in buffer A
+(frame 112, pad and sea in view) and buffer B (frame 113), V1 (4 colours) and V2
+(8 colours). The stub KERNAL does not set the CPU port direction (`$00`), so
+`lander.asm` sets `$00 = $2f` itself; without it `$A000` stays BASIC ROM in VICE.
+
+### Recommendation
+
+- **V1 for now, V2 later.** V2 costs 6 % and 1 % of the pixels get a wrong colour,
+  but sea and pad look much clearer. Use V2 once the speed work below is done.
+- **Grid 12 x 10** at the Ultimate's 64 MHz on PAL (to be confirmed on the machine),
+  10 x 8 if 48 MHz or NTSC must work.
+- **Optimise first** the per triangle overhead, not the stores:
+  1. One polygon per tile (a quad) instead of two triangles: half the fills and
+     triangle setups and 4 instead of 6 edges (estimate: about 35-40 % less). It
+     must be checked in the reference how often a projected tile is not convex.
+  2. Walk every edge once: neighbouring tiles share edges, now each is divided and
+     walked twice.
+  3. A cheaper row setup for short spans (one or two bytes).
 
 ## Notes
 

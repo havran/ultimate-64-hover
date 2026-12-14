@@ -16,6 +16,7 @@ Reply to the user in **Slovak**. Code, comments and commit messages in English. 
 - Emulator: `x64sc` (VICE 3.7). Ubuntu's package ships **no ROMs**. Use stub ROMs: 8 KB kernal whose reset/IRQ/NMI vectors point to `JMP $E000` at `$E000`, 8 KB basic and 4 KB chargen of zeros. Run headless:
   `xvfb-run -a -s "-screen 0 800x600x24" x64sc -kernal kernal.rom -basic basic.rom -chargen chargen.rom -drive8type 0 +sound -moncommands mon.txt -limitcycles 3000000 -exitscreenshot shot.png`
   with `mon.txt` = `load "main.prg" 0 0801` / `g 080d`. (`-sound 0` breaks option parsing; use `+sound`.) Screen shots are for **you** to look at; open them with the image Read tool.
+  The stub KERNAL does not set the CPU port direction `$00 = $2f`, so a write to `$01` does not bank and `$A000`/`$E000` reads stay ROM: set `$00` in the program (as `lander.asm` does). `-exitscreenshot` shows the last finished video frame, often the buffer before the flip: stop with `break <halt>`, `ignore 1 20000`, `g`, then the monitor command `screenshot "x.png" 2` and `quit` (see `vice/run_lander_vice.py`).
 - Cycle-exact logic tests: `py65` (`MPU`, `mpu.processorCycles`). It runs the same PRG as the real thing (TEST build skips VIC setup and raster waits), so correctness and cycles are testable without VICE.
 - Do not run `x64sc` without `-limitcycles` or a timeout.
 

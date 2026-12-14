@@ -27,3 +27,17 @@ foreach ($p in $programs) {
     Invoke-Step $asm $arguments
     "{0,-12} {1,6} bytes" -f "$($p.name).prg", (Get-Item "$($p.name).prg").Length
 }
+
+# landscape measurement (lander.asm): gen_lander.py writes the tables for one grid size
+$landers = @(
+    @{ name = "lander_v1";     grid = @("12", "10"); defines = @("-D", "CELLS=0") }
+    @{ name = "lander_v2";     grid = @("12", "10"); defines = @("-D", "CELLS=1") }
+    @{ name = "lander_v1_10x8"; grid = @("10", "8"); defines = @("-D", "CELLS=0") }
+)
+foreach ($p in $landers) {
+    Invoke-Step python (@("gen_lander.py") + $p.grid)
+    $arguments = @("-a", "-q", "lander.asm", "-D", "TILESX=$($p.grid[0])", "-D", "TILESZ=$($p.grid[1])") +
+        $p.defines + @("-o", "$($p.name).prg", "-l", "$($p.name).lbl")
+    Invoke-Step $asm $arguments
+    "{0,-12} {1,6} bytes" -f "$($p.name).prg", (Get-Item "$($p.name).prg").Length
+}
