@@ -9,7 +9,8 @@ The horizon is not made by tilting the camera but by putting the centre of the
 projection at the top of the screen (CY).
 
 Tiles are drawn row by row from the back to the front (painter's algorithm), each
-as two triangles. Within a row the outer tiles come first and the tile under the
+as one quad (step 2; step 1 drew two triangles, which differs in 5 pixels over the
+256 frames of the 12 x 10 path, where a quad is not convex on screen). Within a row the outer tiles come first and the tile under the
 camera last. The filler takes the side of an edge from its direction, so a triangle
 that faces away on screen draws nothing (see backface_check()).
 
@@ -32,6 +33,10 @@ FOCAL = 97
 ZNEAR = 128                 # depth of the nearest corner row at fraction 0
 CAMH = 243                  # camera height above the sea
 CX, CY = 80, -20            # centre of the projection: the horizon is above the screen
+# Views tried (step 2): (CY, CAMH, TILESZ). "a" is step 1 (about 36 degrees below the
+# horizon at the centre of the screen), "d" a lower camera (about 25 degrees) that
+# sees further.
+VIEWS = {"a": (-20, 243, 10), "d": (5, 170, 14)}
 
 SEA_LEVEL, PAD_LEVEL = 2, 8
 LAND, SEA, PAD = 0, 1, 2
@@ -43,7 +48,7 @@ COLOR3 = LGREEN                         # color RAM, constant
 # screen RAM per class: %01 colour << 4 | %10 colour
 CELL = {LAND: BROWN << 4 | GREEN, SEA: BLUE << 4 | LBLUE, PAD: DGREY << 4 | GREY}
 
-RECIPZ = [min(255, FOCAL * 256 // z) if z else 255 for z in range(512)]
+RECIPZ = [min(255, FOCAL * 256 // z) if z else 255 for z in range(768)]
 
 
 # ---------------------------------------------------------------- map
@@ -135,18 +140,48 @@ def corners(camx, camz):
 COLUMNS = list(range(TILESX // 2)) + list(range(TILESX - 1, TILESX // 2 - 1, -1))
 
 
-def triangles(camx, camz):
-    """(corner ids, level, class) in drawing order."""
+FOGROWS = 2      # the last rows fade in from black (0 = no fog)
+CUTROWS = 0      # character rows at the bottom that are not drawn and shown black
+                 # (hides the near edge of the grid; room for a panel later)
+
+
+def view_bottom():
+    """First logical row below the drawn view."""
+    return H - 4 * CUTROWS
+
+
+def fog_step(k, fz):
+    """Fog step 0..15 of tile row k (0 nearest), 16 = none. The new far row appears at
+    step 0 and brightens while the camera crosses two tiles, so a row does not pop in."""
+    j = TILESZ - 1 - k
+    if j >= FOGROWS:
+        return 16
+    return (j * T + fz) * 16 // (FOGROWS * T)
+
+
+def fogged(level, q):
+    return level if q == 16 else level * (q + 1) >> 4
+
+
+def polygons(camx, camz, quads=True):
+    """(corner ids, level, class) in drawing order: one quad per tile (front left,
+    back left, back right, front right), or with quads=False two triangles."""
     tx, tz = camx >> 8, camz >> 8
+    fz = (camz & 255) * T >> 8
     n = TILESX + 1
     for k in range(TILESZ - 1, -1, -1):
         row = TMAP[(tz + k) & MASK]
+        q = fog_step(k, fz)
         for c in COLUMNS:
             tile = row[(tx - TILESX // 2 + c) & MASK]
+            level = fogged(tile & 15, q)
             fl = k * n + c
             fr, bl, br = fl + 1, fl + n, fl + n + 1
-            yield (fl, bl, br), tile & 15, tile >> 4
-            yield (fl, br, fr), tile & 15, tile >> 4
+            if quads:
+                yield (fl, bl, br, fr), level, tile >> 4
+            else:
+                yield (fl, bl, br), level, tile >> 4
+                yield (fl, br, fr), level, tile >> 4
 
 
 class _Row(list):
@@ -161,24 +196,39 @@ class _Row(list):
         self.cls[x] = self.owner[0]
 
 
-def render(t, orient=False):
-    """Logical image, class of every pixel (None = not drawn), triangles drawn.
+def split(ids, sy):
+    """A quad that is not monotone in y (back left and front right both strictly above
+    or both strictly below front left and back right) would leave rows unfilled: the
+    filler takes an edge's side from its direction. Draw it as two triangles."""
+    if len(ids) == 4:
+        fl, bl, br, fr = ids
+        if (min(sy[bl], sy[fr]) > max(sy[fl], sy[br])) or (max(sy[bl], sy[fr]) < min(sy[fl], sy[br])):
+            return [(fl, bl, br), (fl, br, fr)]
+    return [ids]
 
-    orient=True also draws triangles that face away (vertex order reversed)."""
+
+def render(t, orient=False, quads=True):
+    """Logical image, class of every pixel (None = not drawn), polygons drawn.
+    For a quad, V2 paints the cells after each part (split()), the bitmap is the same.
+
+    orient=True also draws polygons that face away (vertex order reversed);
+    quads=False draws two triangles per tile (step 1)."""
     camx, camz = path(t)
     sx, sy = corners(camx, camz)
     owner = [None]
     img = [_Row(owner) for _ in range(H)]
     count = 0
-    for ids, level, cls in triangles(camx, camz):
-        pts = [(sx[i], sy[i]) for i in ids]
-        if orient:
-            (x0, y0), (x1, y1), (x2, y2) = pts
-            if (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0) < 0:
-                pts.reverse()
+    for ids, level, cls in polygons(camx, camz, quads):
         owner[0] = cls
-        S.draw_poly(img, pts, level)
-        count += 1
+        for part in split(ids, sy):
+            pts = [(sx[i], sy[i]) for i in part]
+            if orient:
+                area = sum(pts[i][0] * pts[(i + 1) % len(pts)][1] - pts[(i + 1) % len(pts)][0] * pts[i][1]
+                           for i in range(len(pts)))
+                if area < 0:
+                    pts.reverse()
+            S.draw_poly(img, pts, level, bottom=view_bottom())
+            count += 1
     return [list(r) for r in img], [r.cls for r in img], count
 
 
@@ -189,8 +239,13 @@ def cells(cls_img):
     for r in range(25):
         for c in range(40):
             k = cls_img[4 * r + 2][4 * c + 2]
-            out.append(CELL[LAND if k is None else k])
+            out.append(0 if r >= 25 - CUTROWS else CELL[LAND if k is None else k])
     return out
+
+
+def colour_ram():
+    """Colour %11 of every cell (constant): black in the cut rows."""
+    return [0 if r >= 25 - CUTROWS else COLOR3 for r in range(25) for c in range(40)]
 
 
 def wrong_pixels(img, cls_img, screen):
@@ -211,7 +266,9 @@ def wrong_pixels(img, cls_img, screen):
 
 def colour_image(img, screen):
     """VIC colour of every logical pixel."""
-    return [[(BLACK, screen[(y // 4) * 40 + x // 4] >> 4, screen[(y // 4) * 40 + x // 4] & 15, COLOR3)[img[y][x]]
+    cram = colour_ram()
+    return [[(BLACK, screen[(y // 4) * 40 + x // 4] >> 4, screen[(y // 4) * 40 + x // 4] & 15,
+              cram[(y // 4) * 40 + x // 4])[img[y][x]]
              for x in range(W)] for y in range(H)]
 
 

@@ -2,11 +2,15 @@
 ROMs (no real ROMs needed), freeze after frame n, screenshot, compare every pixel
 and colour with ref/lander.py.
 
-    python vice/run_lander_vice.py [--cells] [--ntsc] [frame ...]     default frames: 112 113
+    python vice/run_lander_vice.py [--cells] [--ntsc] [--view=d] [--fog=n] [--cut=n] [frame ...]
+                                                        default frames: 112 113
 
-Needs x64sc and xvfb-run on the PATH (Linux). Screenshots are written next to this script.
+Needs x64sc: on Linux with xvfb-run on the PATH; elsewhere x64sc from the environment
+variable X64SC, the PATH or the VICE folder of the development machine (started once per
+frame, minimized). Screenshots are written next to this script.
 """
 import os
+import shutil
 import subprocess
 import sys
 
@@ -18,6 +22,16 @@ import lander as L  # noqa: E402
 from run_vice import read_png  # noqa: E402
 
 STUB = os.path.join(ROOT, "build", "stubrom")
+WIN_VICE = r"e:\Retro Gaming\_commodore64_\_emulators_\GTK3VICE-3.10-win64\bin\x64sc.exe"
+
+
+def vice_command():
+    """x64sc, behind xvfb-run where that exists (headless Linux)."""
+    exe = os.environ.get("X64SC") or shutil.which("x64sc") or (WIN_VICE if os.path.exists(WIN_VICE) else None)
+    assert exe, "x64sc not found: set X64SC"
+    if shutil.which("xvfb-run"):
+        return ["xvfb-run", "-a", "-s", "-screen 0 800x600x24", exe]
+    return [exe, "-minimized"]     # no window flashing on the desktop
 
 
 def stub_roms():
@@ -32,11 +46,12 @@ def stub_roms():
 
 
 def build(name, n, cells):
-    LT.gen_lander.main(12, 10)
+    LT.gen_lander.main(L.TILESX, L.TILESZ)
     prg = os.path.join(LT.T.BUILD, name + ".prg")
     start = max(0, (n - 2) & ~1)     # even start: buffer A shows even frames from it
     lbl = prg[:-4] + ".lbl"
     subprocess.run([LT.ASM, "-a", "-q", "lander.asm", "-o", prg, "-l", lbl, "-D", "SHOWFPS=0",
+                    "-D", "TILESX=%d" % L.TILESX, "-D", "TILESZ=%d" % L.TILESZ,
                     "-D", "CELLS=%d" % cells, "-D", "STARTFRAME=%d" % start, "-D", "STOPAT=%d" % n],
                    cwd=ROOT, check=True)
     halt = next(int(line.split("$")[1], 16) for line in open(lbl) if line.split("=")[0].strip() == "halt")
@@ -71,6 +86,14 @@ def main():
     cells = 1 if "--cells" in args else 0
     model = "-ntsc" if "--ntsc" in args else "-pal"
     frames = [int(a) for a in args if a.isdigit()] or [112, 113]
+    opt = {a.split("=")[0]: a.split("=")[1] for a in args if a.startswith("--") and "=" in a}
+    if "--view" in opt:
+        cy, camh, rows = L.VIEWS[opt["--view"]]
+        LT.gen_lander.setup(12, rows, cy, camh)
+    if "--fog" in opt:
+        LT.gen_lander.setup(fogrows=int(opt["--fog"]))
+    if "--cut" in opt:
+        LT.gen_lander.setup(cutrows=int(opt["--cut"]))
     stub_roms()
     failed = False
     for n in frames:
@@ -84,8 +107,8 @@ def main():
             # stop in the halt loop, let about three more video frames pass (3 cycles per
             # pass), so that the screenshot shows the buffer flipped in, then take it
             f.write('load "%s" 0 0801\nbreak %04x\ng 080d\nignore 1 20000\ng\nscreenshot "%s" 2\nquit\n'
-                    % (prg, halt, shot))
-        subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 800x600x24", "x64sc", model,
+                    % (prg.replace(os.sep, "/"), halt, shot.replace(os.sep, "/")))
+        subprocess.run(vice_command() + [model,
                         "-kernal", os.path.join(STUB, "kernal.rom"), "-basic", os.path.join(STUB, "basic.rom"),
                         "-chargen", os.path.join(STUB, "chargen.rom"), "-drive8type", "0", "+sound", "-warp",
                         "-VICIIfilter", "0", "-moncommands", mon,
@@ -93,7 +116,7 @@ def main():
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=300)
         assert os.path.exists(shot), "VICE wrote no screenshot"
         img, cls, _ = L.render(n)
-        screen = L.cells(cls) if cells else [L.CELL[L.LAND]] * 1000
+        screen = L.cells(cls) if cells else [0 if i >= 1000 - 40 * L.CUTROWS else L.CELL[L.LAND] for i in range(1000)]
         colours = L.colour_image(img, screen)
         want = [[colours[y // 2][x // 2] for x in range(320)] for y in range(200)]
         bad, ox, oy, seen = compare(shot, want)

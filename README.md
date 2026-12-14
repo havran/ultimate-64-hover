@@ -24,6 +24,9 @@ commit `10a92b4`.
   3.0, see `models/oolite/ATTRIBUTION.md`, **non commercial use only**), the last one
   is Jastrab. Model data is at `$4400-$5fff`.
 
+- `lander_*.prg` (`lander.asm`, spec `ref/lander.py`): landscape measurement, see
+  "Lander" below; `lander_v2_d_cut5.prg` is the current choice.
+
 All show a frames per second counter in the top right corner. **SPACE** toggles
 between flipping in step with the display and free running (tearing, and the
 animation speeds up because it advances per rendered frame).
@@ -268,7 +271,7 @@ games costs per frame in this engine, and how to colour it. Own design (height
 formula, colours, path); only the general technique is taken from the genre.
 
 Files: `ref/lander.py` (spec), `gen_lander.py` (tables, maps), `lander.asm`,
-`run_lander_test.py` (py65), `vice/run_lander_vice.py` (VICE, Linux, stub ROMs).
+`run_lander_test.py` (py65), `vice/run_lander_vice.py` (VICE, stub ROMs).
 The demos above are unchanged: `cube`, `ship`, `ship5`, `ship8` and `viewer.prg`
 build byte for byte the same (checked by SHA1).
 
@@ -388,6 +391,70 @@ not the first thing to do.
   2. Walk every edge once: neighbouring tiles share edges, now each is divided and
      walked twice.
   3. A cheaper row setup for short spans (one or two bytes).
+
+## Lander: krok 2 (quads, view, fog, cut)
+
+### One quad per tile
+
+`ref/lander.py` draws a tile as one polygon (front left, back left, back right, front
+right) instead of two triangles; `lander.asm` sets `plimit = 4`. Same colour for both
+halves, so a convex quad gives exactly the pixels of the two triangles.
+
+- **Not monotone in y** (back left and front right both strictly above, or both
+  strictly below, front left and back right): the filler takes an edge's side from
+  its direction, so such a quad left rows unfilled. Seen on the Ultimate as a black
+  line in view "d" (3 frames, 17 pixels in the Python reference). These tiles are
+  drawn as two triangles (`split()`, `monotone` in `lander.asm`, about 2.6 % of the
+  frame): 33 of 43 008 tiles in view "d", 7 in view "a"; then no holes in either view
+  (Python, 256 frames, measured).
+- Against step 1 the picture differs in 5 pixels (view "a") and 27 pixels (view "d")
+  over 256 frames, where a quad is not convex.
+- **Speed** (py65, view "a", 12 x 10, 256 frames, V1): worst frame 1 113 k ->
+  747 k cycles (-33 %), average 977 k -> 652 k. V2: 1 181 k -> 792 k.
+
+### View "d" (chosen)
+
+`VIEWS` in `ref/lander.py`; `python gen_lander.py TILESX TILESZ CY CAMH FOGROWS CUTROWS`.
+
+| View | CY | CAMH | rows | below the horizon (top / centre / bottom of the screen) |
+|---|---|---|---|---|
+| a (step 1) | -20 | 243 | 10 | 12 / 36 / 51 degrees |
+| d | 5 | 170 | 14 | -3 / 25 / 44 degrees |
+
+The camera still does not tilt: CY only shifts the centre of the projection. Rows
+reach z = 576 now, so the 1/z table has a third page (`recipz2`).
+
+### Fog and cut
+
+- **Fog**: the new far row pops in when the camera crosses a tile. The last
+  `FOGROWS` rows (default 2) fade in from black: level * (q + 1) >> 4 with the fog
+  step q = (TILESZ - 1 - k) * 16 / FOGROWS + fz >> log2(2 * FOGROWS), from a 17 x 16
+  table patched once per row. Costs next to nothing.
+- **Cut**: the near edge of the grid shows at the bottom of the screen. `CUTROWS`
+  character rows at the bottom are not drawn (`SCRBOT` in `poly16.asm`, default 100,
+  so `ship.asm` builds byte for byte the same) and are black in screen and colour RAM:
+  room for a panel later. Chosen: 5 rows (20 logical rows), view 160 x 80.
+
+### Measurements, `lander_v2_d_cut5.prg` (view "d", V2, fog 2, cut 5)
+
+py65 (1 MHz, no VIC cycle stealing, 256 frames, 12 x 14 tiles): pixels, corners and
+screen RAM exact in all four builds (`run_lander_test.py --view=d --cut=5`).
+
+| Variant | average | worst frame | load at 64x, PAL (estimate) |
+|---|---|---|---|
+| V1 | 632 008 | 739 782 | 59 % |
+| V2 | 666 551 | 778 702 | 62 % |
+
+V2 has 1.76 % of the %01/%10 pixels in a wrong cell colour on average, 9.03 % in the
+worst frame.
+
+VICE 3.10 (Windows, PAL, stub ROMs):
+`python vice/run_lander_vice.py --view=d --cut=5 112 113` and `--cells`: 0 wrong
+pixels in buffer A (frame 112) and B (frame 113), V1 (4 colours) and V2 (8 colours).
+
+Real Ultimate 64-II (firmware 3.15a, PAL, `$d031` = `$8f`, 14 Dec 2026): 50 frames/s
+synced, 86 to 99 free running (5 samples). For comparison, step 1 V2 12 x 10: 54 to
+62; view "d" without cut: 74 to 80.
 
 ## Notes
 

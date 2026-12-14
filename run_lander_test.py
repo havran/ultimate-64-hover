@@ -3,6 +3,9 @@
     python run_lander_test.py                    all checks, 256 frames, 12 x 10 tiles
     python run_lander_test.py --frames=32        fewer frames
     python run_lander_test.py --grid=14x10       other grid size
+    python run_lander_test.py --view=d           view from ref/lander.py VIEWS (CY, CAMH, rows)
+    python run_lander_test.py --fog=4            rows that fade in at the back (default 2)
+    python run_lander_test.py --cut=4            character rows cut at the bottom (default 0)
     python run_lander_test.py --profile          cycles by routine (V1 and V2)
     python run_lander_test.py --budget           cycles only, for several grid sizes
 """
@@ -138,7 +141,7 @@ def selftest():
     for a in range(m.labels["tilemap"], m.labels["tilemap"] + 4096):
         if m.mem[a] & 15 == 6:
             m.mem[a] ^= 1
-    must_fail(m, 0, 4, "tile level")
+    must_fail(m, 0, 16, "tile level")
     m = build("lander_broken", CELLS=1)
     m.mem[m.labels["cellbyte"] + 1] ^= 0x11
     must_fail(m, 1, 256, "sea colour")
@@ -165,8 +168,8 @@ GROUPS = [
 ]
 
 
-def profile(cells, clear, frames=64):
-    machine = build("lander_prof", CELLS=cells, CLEAR=clear)
+def profile(cells, clear, frames=64, grid=(12, 10)):
+    machine = build("lander_prof", grid[0], grid[1], CELLS=cells, CLEAR=clear)
     machine.run_to(machine.labels["main_loop"])
     machine.cycles_by_pc = {}
     total = 0
@@ -209,10 +212,24 @@ def main():
     args = sys.argv[1:]
     frames = next((int(a.split("=")[1]) for a in args if a.startswith("--frames=")), 256)
     grid = next((tuple(int(v) for v in a.split("=")[1].split("x")) for a in args if a.startswith("--grid=")),
-                (12, 10))
+                None)
+    view = next((a.split("=")[1] for a in args if a.startswith("--view=")), None)
+    if view:
+        cy, camh, rows = L.VIEWS[view]
+        gen_lander.setup(cy=cy, camh=camh)      # stays set for every build below
+        grid = grid or (12, rows)
+        print("view %s: CY %d, CAMH %d" % (view, cy, camh))
+    grid = grid or (12, 10)
+    fog = next((int(a.split("=")[1]) for a in args if a.startswith("--fog=")), None)
+    if fog is not None:
+        gen_lander.setup(fogrows=fog)
+    cut = next((int(a.split("=")[1]) for a in args if a.startswith("--cut=")), None)
+    if cut is not None:
+        gen_lander.setup(cutrows=cut)
+    print("fog rows: %d, cut rows: %d" % (L.FOGROWS, L.CUTROWS))
     if "--profile" in args:
-        profile(0, 1)
-        profile(1, 1)
+        profile(0, 1, grid=grid)
+        profile(1, 1, grid=grid)
         return
     if "--budget" in args:
         budget(frames)

@@ -1,0 +1,57 @@
+# Plán hry nad krajinou (návrh, 14. 12. 2026)
+
+Pracovný názov **Lander**. Vlastný dizajn v žánri „loď letí nízko nad krajinou“:
+vlastné modely, farby, mapa aj pravidlá, z klasických hier tohto žánru berieme len
+všeobecnú techniku. Cieľ: 50 FPS na Ultimate 64 (64 MHz, PAL), na obyčajnom C64
+pôjde len pomaly.
+
+## Stav (14. 12. 2026)
+
+Hotové a overené (py65 pixel po pixeli, Ultimate 64-II):
+
+- krajina 12 x 14 dlaždíc, kamera s pevnou orientáciou (pohľad „d“, ~25° pod
+  horizont), jedna dlaždica = jeden štvoruholník, nemonotónne ako dva trojuholníky,
+- farby V2 (trieda dlaždice v screen RAM: zem, more, plocha),
+- hmla v zadných 2 radoch, spodných 5 riadkov znakov sa nekreslí (miesto pre panel),
+- mapa 64 x 64 sa opakuje dookola (torus), bez okrajov,
+- Ultimate: 50 FPS, bez synchronizácie 86 až 99 FPS (rezerva ~40 %).
+
+Program: `lander_v2_d_cut5.prg`. Podrobnosti a čísla v `README.md` (Lander krok 1 a 2).
+
+## Kľúčové rozhodnutie: kamera sa neotáča
+
+Kamera ostáva s pevnou orientáciou a iba sleduje loď (posun x, z, prípadne výška).
+Otáča sa len loď. Tým zostane projekcia krajiny lacná (1/z raz na rad). Otáčanie
+celej krajiny by znamenalo 1/z pre každý roh a iné poradie kreslenia; zatiaľ nie.
+
+## Etapy
+
+Každá etapa: najprv referencia v Pythone, potom 6502, test na pixel v py65, VICE
+a nakoniec skúška na stroji.
+
+| # | Obsah | Hotovo, keď |
+|---|---|---|
+| 1 | Kamera sleduje bod namiesto pevnej dráhy; plynulý pohyb vo všetkých smeroch (aj dozadu a do strán), výška kamery | dá sa „preletieť“ mapou joystickom bez lode |
+| 2 | Loď: vlastný model, otáčanie (smer a náklon), kreslenie do krajiny na správnom mieste v poradí radov, tieň na zemi | loď je vidno, nekazí poradie s krajinou |
+| 3 | Fyzika: ťah, gravitácia, zotrvačnosť; výška zeme pod loďou, pristátie na ploche, náraz | dá sa vzlietnuť, preletieť a pristáť |
+| 4 | Panel v odrezanom spodku: palivo, výška, rýchlosť, skóre (hires alebo farby buniek) | čísla sedia s letom |
+| 5 | Objekty na zemi (vlastné: stromy, budovy) kreslené s radom, v ktorom stoja | nepreblikávajú cez kopce |
+| 6 | Strely, častice, nepriatelia, ciele misie | dá sa hrať |
+| 7 | Zvuky (SID) | motor, výstrel, výbuch |
+| 8 | Väčší svet: mapa v REU alebo výšky počítané za behu; NTSC; ladenie na stroji | svet sa neopakuje každých 64 dlaždíc |
+
+## Rýchlosť (čo ešte vieme získať)
+
+Podľa profilu ide čas hlavne na réžiu polygónu (hrany, delenie, príprava riadkov),
+nie na zápis bajtov. Ďalšie kroky, ak bude treba miesto pre loď a objekty:
+
+1. Každú spoločnú hranu susedných dlaždíc počítať raz (dnes sa delí a prechádza dvakrát).
+2. Lacnejšia príprava krátkych riadkov (1 až 2 bajty).
+3. Mazať len to, čo nová snímka neprekryje (dnes ~6 % času).
+
+## Otvorené otázky
+
+- Ovládanie: joystick (otáčanie + ťah), alebo myš ako v niektorých hrách žánru?
+- Panel: hires text cez raster split (ako v pláne „Hliadka“), alebo len farby buniek?
+- Overiť na stroji, či hmla a odrezanie stačia proti doskakovaniu na bokoch; ak nie,
+  pridať stĺpce vzadu alebo rámik.

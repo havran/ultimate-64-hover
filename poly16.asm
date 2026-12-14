@@ -1,6 +1,11 @@
-; Polygon with 3..8 vertices, clipped to the screen while walking the edges:
+; Polygon with 3..8 vertices, clipped to the screen while walking the edges
+; (rows 0 .. SCRBOT-1, SCRBOT = 100 unless the program sets it):
 ; the vertices are face_index[pfirst .. plimit-1], their 16 bit screen coordinates
 ; scrx/scry, the shade is level. Ends in lib/fill.asm.
+
+        .weak
+SCRBOT  = 100
+        .endweak
 
 draw_polyn
         ldy pfirst
@@ -34,7 +39,7 @@ yloop   ldx face_index,y
 +       iny
         cpy plimit
         bne yloop
-        ; ymin = clamp(ymin16, 0, 100), ymax likewise
+        ; ymin = clamp(ymin16, 0, SCRBOT), ymax likewise
         lda ymin16
         ldx ymin16+1
         jsr clamp_row
@@ -126,14 +131,14 @@ qhput   sta QTAB,y              ; patched
         bne qrow
         rts
 
-; X:A = signed row -> A = row clamped to 0..100
+; X:A = signed row -> A = row clamped to 0..SCRBOT
 clamp_row
         cpx #0
         bmi czero
         bne cmax
-        cmp #100
+        cmp #SCRBOT
         bcc +
-cmax    lda #100
+cmax    lda #SCRBOT
 +       rts
 czero   lda #0
         rts
@@ -194,8 +199,8 @@ sorted  lda ey1+1               ; entirely above: ey1 <= 0
         bmi edrop
         ora ey1
         beq edrop
-        lda ey0                 ; entirely below: ey0 >= 100
-        cmp #100
+        lda ey0                 ; entirely below: ey0 >= SCRBOT
+        cmp #SCRBOT
         lda ey0+1
         sbc #0
         bmi +
@@ -332,11 +337,11 @@ start_x lda #$80                ; xa = ex0 + 0.5
         bcc inside
 tovis   jmp visible
 inside
-        ldx #100                ; endrow = min(ey1, 100)
+        ldx #SCRBOT             ; endrow = min(ey1, SCRBOT)
         lda ey1+1
         bne +
         lda ey1
-        cmp #100
+        cmp #SCRBOT
         bcs +
         tax
 +       stx endrow
@@ -403,11 +408,11 @@ skipped ; slope was shifted while multiplying: compute it again from the quotien
         sbc dvd+2
         sta slope+2
 +       ldy #0
-visible ldx #100                ; endrow = min(ey1, 100)
+visible ldx #SCRBOT             ; endrow = min(ey1, SCRBOT)
         lda ey1+1
         bne +
         lda ey1
-        cmp #100
+        cmp #SCRBOT
         bcs +
         tax
 +       stx endrow

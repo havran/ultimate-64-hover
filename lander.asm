@@ -1,5 +1,5 @@
 ; Landscape measurement (step 1 of the hover game): a height map seen by a camera
-; with a fixed orientation, drawn back to front as two triangles per tile.
+; with a fixed orientation, drawn back to front as one quad per tile.
 ; ref/lander.py is the spec; run_lander_test.py compares the two pixel for pixel.
 ;
 ; Build switches (-D name=value):
@@ -74,6 +74,7 @@ cc0     = $bd
 cwid    = $be
 rptr    = $c0           ; 2 bytes
 dbase   = $c2           ; 0 or 50: lists of buffer A or B in dlist
+fogj    = $c3           ; fog: rows from the back
 
         .include "lib/zp.asm"
         .include "lib/init.asm"
@@ -147,7 +148,17 @@ land_colours
         sta $db00,x
         inx
         bne -
+.if CUTROWS
+        ldx #CUTROWS * 40       ; cut rows at the bottom: all colours black
+        lda #0
+-       sta $4000 + CUTCELL - 1,x
+        sta $c000 + CUTCELL - 1,x
+        sta $d800 + CUTCELL - 1,x
+        dex
+        bne -
+.fi
         rts
+CUTCELL = 1000 - CUTROWS * 40   ; first cell of the cut rows
 
 ; ------------------------------------------------------------ projection
 ; corner (TILESX + 1) * row + column (row 0 nearest): 16 bit screen x and y in
@@ -179,8 +190,12 @@ prow    ldx zk                  ; r = 1/z of this row
         lda zk+1
         bne +
         lda recipz0,x
+        jmp +++
++       cmp #1
+        bne +
+        lda recipz1,x
         jmp ++
-+       lda recipz1,x
++       lda recipz2,x
 +       sta recip
         sta cm1+1               ; patch the row multiply
         sta cm3+1
@@ -303,7 +318,7 @@ tiles
         bpl -
         lda #0
         sta pfirst
-        lda #3
+        lda #4
         sta plimit
         lda #TILESZ - 1
         sta krow
@@ -318,6 +333,31 @@ trowl   lda camtz
         clc
         adc #>TMAP
         sta trow+1
+        ; fog step of this row: (TILESZ - 1 - krow) * 16 / FOGROWS + fz >> FOGSHIFT
+        ; in the last FOGROWS rows, else 16 (none); patch the row's level table
+        lda #TILESZ - 1
+        sec
+        sbc krow
+        ldx #16
+        cmp #FOGROWS
+        bcs +
+.if FOGROWS == 2
+        asl a
+.fi
+        asl a
+        asl a
+        sta fogj
+        lda fz
+        .rept FOGSHIFT
+        lsr a
+        .endrept
+        clc
+        adc fogj
+        tax
++       lda fogrowlo,x
+        sta flevel_get+1
+        lda fogrowhi,x
+        sta flevel_get+2
         lda #0
         sta tcol
 tcoll   ldx tcol
@@ -337,34 +377,52 @@ tcoll   ldx tcol
         lda (trow),y
         sta tilev
         and #15
+        tax
+flevel_get
+        lda fogtab,x            ; patched per row: fogged level
         sta level
-        lda fl                  ; front left, back left, back right
-        sta face_index
+        lda fl                  ; one quad: front left, back left, back right,
+        sta face_index          ; front right
         clc
-        adc #TILESX + 1
+        adc #1
+        sta face_index+3
+        adc #TILESX
         sta face_index+1
         adc #1
         sta face_index+2
+        jsr monotone            ; carry clear: two triangles
+        bcc tsplit
+        lda #4
+        sta plimit
+        jsr draw_polyn
+.if CELLS
+        jsr paint
+.fi
+        jmp tnext
+tsplit  lda #3                  ; front left, back left, back right
+        sta plimit
         jsr draw_polyn
 .if CELLS
         jsr paint
 .fi
         lda face_index+2        ; front left, back right, front right
         sta face_index+1
-        lda fl
-        clc
-        adc #1
+        lda face_index+3
         sta face_index+2
         jsr draw_polyn
 .if CELLS
         jsr paint
 .fi
+tnext
         inc tcol
         lda tcol
         cmp #TILESX
-        bne tcoll
-        dec krow
-        bpl trowl
+        beq +
+        jmp tcoll
++       dec krow
+        bmi +
+        jmp trowl
++
         ; remember the drawn cells for clearing this buffer next time
         jsr set_dbase
         ldx #24
@@ -380,6 +438,51 @@ tcoll   ldx tcol
         bpl -
         rts
 
+; Carry clear if the quad face_index (fl, bl, br, fr) is not monotone in y: bl and
+; fr both strictly below or both strictly above fl and br (ref/lander.py split()).
+; The filler takes an edge's side from its direction, such a quad would leave rows
+; unfilled.
+monotone
+        ldx face_index          ; fl < bl ?
+        ldy face_index+1
+        jsr ylt
+        bpl mlow
+        ldx face_index+2        ; br < bl, fl < fr, br < fr: all of bl, fr below
+        jsr ylt
+        bpl mquad
+        ldy face_index+3
+        jsr ylt
+        bpl mquad
+        ldx face_index
+        jsr ylt
+        bpl mquad
+        clc
+        rts
+mlow    ldx face_index+1        ; bl < fl, bl < br, fr < fl, fr < br: both above
+        ldy face_index
+        jsr ylt
+        bpl mquad
+        ldy face_index+2
+        jsr ylt
+        bpl mquad
+        ldx face_index+3
+        jsr ylt
+        bpl mquad
+        ldy face_index
+        jsr ylt
+        bpl mquad
+        clc
+        rts
+mquad   sec
+        rts
+
+; N set if scry[X] < scry[Y] (16 bit signed, no overflow: |y| < 512)
+ylt     lda scrylo,x
+        cmp scrylo,y
+        lda scryhi,x
+        sbc scryhi,y
+        rts
+
 ; dbase = 0 (buffer A) or 50 (buffer B)
 set_dbase
         lda #0
@@ -390,7 +493,7 @@ set_dbase
         rts
 
 .if CELLS
-; the cells whose centre pixel (4c+2, 4r+2) the last triangle covered get its class
+; the cells whose centre pixel (4c+2, 4r+2) the last quad covered get its class
 paint   lda ymin
         cmp ymax
         bcc +
@@ -559,6 +662,13 @@ cellfill .macro
         sta \1+750-1,x
         dex
         bne -
+.if CUTROWS
+        ldx #CUTROWS * 40       ; the cut rows stay black
+        lda #0
+-       sta \1+CUTCELL-1,x
+        dex
+        bne -
+.fi
         rts
         .endm
 
@@ -574,7 +684,7 @@ clear_cells
         .include "lib/fill.asm"
         .include "lib/fps.asm"
 
-face_index .fill 3
+face_index .fill 4
 rowmin  .fill 25
 rowmax  .fill 25
 dlist   .fill 25, 255           ; cells drawn the last time: first column per
