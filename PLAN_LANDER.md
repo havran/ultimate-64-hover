@@ -9,12 +9,14 @@ pôjde len pomaly.
 
 Hotové a overené (py65 pixel po pixeli, Ultimate 64-II):
 
-- krajina 12 x 14 dlaždíc, kamera s pevnou orientáciou (pohľad „d“, ~25° pod
+- krajina 12 x 12 dlaždíc, kamera s pevnou orientáciou (pohľad „d“, ~25° pod
   horizont), jedna dlaždica = jeden štvoruholník, nemonotónne ako dva trojuholníky,
 - farby V2 (trieda dlaždice v screen RAM: zem, more, plocha),
 - hmla v zadných 2 radoch, spodných 5 riadkov znakov sa nekreslí (miesto pre panel),
 - mapa 64 x 64 sa opakuje dookola (torus), bez okrajov,
-- Ultimate: 50 FPS, bez synchronizácie 86 až 99 FPS (rezerva ~40 %).
+- Ultimate: 50 FPS pri 64 aj 48 MHz; bez synchronizácie 97 až 112 FPS pri 64 MHz
+  (`$8F`) a 67 až 78 FPS pri 48 MHz s badlines (`$0E`). Na loď a objekty teda pri
+  48 MHz zostáva asi štvrtina snímky, pri 64 MHz asi polovica.
 
 Program: `lander_v2_d_cut5.prg`. Podrobnosti a čísla v `README.md` (Lander krok 1 a 2).
 

@@ -34,14 +34,14 @@ $landers = @(
     @{ name = "lander_v2";     grid = @("12", "10"); defines = @("-D", "CELLS=1") }
     @{ name = "lander_v1_10x8"; grid = @("10", "8"); defines = @("-D", "CELLS=0") }
     @{ name = "lander_v2_10x8"; grid = @("10", "8"); defines = @("-D", "CELLS=1") }
-    # view "d" of ref/lander.py VIEWS: lower camera, 14 rows (grid, then CY and CAMH)
-    @{ name = "lander_v2_d";   grid = @("12", "14", "5", "170"); defines = @("-D", "CELLS=1") }
-    @{ name = "lander_v1_d";   grid = @("12", "14", "5", "170"); defines = @("-D", "CELLS=0") }
+    # view "d" of ref/lander.py VIEWS: lower camera, 12 rows (grid, then CY and CAMH)
+    @{ name = "lander_v2_d";   grid = @("12", "12", "5", "170"); defines = @("-D", "CELLS=1") }
+    @{ name = "lander_v1_d";   grid = @("12", "12", "5", "170"); defines = @("-D", "CELLS=0") }
     # view "d" with fog over 4 rows instead of 2 (last argument: fog rows)
-    @{ name = "lander_v2_d_fog4"; grid = @("12", "14", "5", "170", "4"); defines = @("-D", "CELLS=1") }
+    @{ name = "lander_v2_d_fog4"; grid = @("12", "12", "5", "170", "4"); defines = @("-D", "CELLS=1") }
     # view "d", fog over 2 rows, 4 or 5 character rows cut at the bottom (5: the choice)
-    @{ name = "lander_v2_d_cut4"; grid = @("12", "14", "5", "170", "2", "4"); defines = @("-D", "CELLS=1") }
-    @{ name = "lander_v2_d_cut5"; grid = @("12", "14", "5", "170", "2", "5"); defines = @("-D", "CELLS=1") }
+    @{ name = "lander_v2_d_cut4"; grid = @("12", "12", "5", "170", "2", "4"); defines = @("-D", "CELLS=1") }
+    @{ name = "lander_v2_d_cut5"; grid = @("12", "12", "5", "170", "2", "5"); defines = @("-D", "CELLS=1") }
 )
 foreach ($p in $landers) {
     Invoke-Step python (@("gen_lander.py") + $p.grid)

@@ -419,10 +419,12 @@ halves, so a convex quad gives exactly the pixels of the two triangles.
 | View | CY | CAMH | rows | below the horizon (top / centre / bottom of the screen) |
 |---|---|---|---|---|
 | a (step 1) | -20 | 243 | 10 | 12 / 36 / 51 degrees |
-| d | 5 | 170 | 14 | -3 / 25 / 44 degrees |
+| d | 5 | 170 | 12 | -3 / 25 / 44 degrees |
 
 The camera still does not tilt: CY only shifts the centre of the projection. Rows
-reach z = 576 now, so the 1/z table has a third page (`recipz2`).
+reach z = 512, so the 1/z table has a third page (`recipz2`). View "d" first had 14
+rows; 12 look nearly the same (only the far edge is a little lower) and are 11 %
+cheaper on average, 9 % in the worst frame (py65, V2: 667k/779k -> 594k/708k).
 
 ### Fog and cut
 
@@ -435,26 +437,38 @@ reach z = 576 now, so the 1/z table has a third page (`recipz2`).
   so `ship.asm` builds byte for byte the same) and are black in screen and colour RAM:
   room for a panel later. Chosen: 5 rows (20 logical rows), view 160 x 80.
 
-### Measurements, `lander_v2_d_cut5.prg` (view "d", V2, fog 2, cut 5)
+### Measurements, `lander_v2_d_cut5.prg` (view "d", 12 x 12, V2, fog 2, cut 5)
 
-py65 (1 MHz, no VIC cycle stealing, 256 frames, 12 x 14 tiles): pixels, corners and
-screen RAM exact in all four builds (`run_lander_test.py --view=d --cut=5`).
+py65 (1 MHz, no VIC cycle stealing, 256 frames): pixels, corners and screen RAM exact
+in all four builds (`run_lander_test.py --view=d --cut=5`).
 
-| Variant | average | worst frame | load at 64x, PAL (estimate) |
-|---|---|---|---|
-| V1 | 632 008 | 739 782 | 59 % |
-| V2 | 666 551 | 778 702 | 62 % |
+| Variant | average | worst frame | load at 48x, PAL (estimate) | at 64x |
+|---|---|---|---|---|
+| V1 | 562 204 | 672 217 | 71 % | 53 % |
+| V2 | 593 594 | 708 288 | 75 % | 56 % |
 
-V2 has 1.76 % of the %01/%10 pixels in a wrong cell colour on average, 9.03 % in the
+V2 has 1.64 % of the %01/%10 pixels in a wrong cell colour on average, 9.89 % in the
 worst frame.
 
 VICE 3.10 (Windows, PAL, stub ROMs):
 `python vice/run_lander_vice.py --view=d --cut=5 112 113` and `--cells`: 0 wrong
 pixels in buffer A (frame 112) and B (frame 113), V1 (4 colours) and V2 (8 colours).
 
-Real Ultimate 64-II (firmware 3.15a, PAL, `$d031` = `$8f`, 14 Dec 2026): 50 frames/s
-synced, 86 to 99 free running (5 samples). For comparison, step 1 V2 12 x 10: 54 to
-62; view "d" without cut: 74 to 80.
+Real Ultimate 64-II (firmware 3.15a, PAL, 14 Dec 2026), 50 frames/s synced at every
+setting below; free running, 5 samples:
+
+| `$d031` | speed | badlines | frames/s free running |
+|---|---|---|---|
+| `$8f` | 64 MHz | off | 97 to 112 |
+| `$8e` | 48 MHz | off | 73 to 83 |
+| `$0e` | 48 MHz | on | 67 to 78 |
+
+The speed can be changed while the program runs, by the program itself or through the
+API (`PUT /v1/machine:writemem?address=d031&data=8e`, with "Turbo Control" on "U64
+Turbo Registers"). Tried live: `$8c` (32 MHz) 51, `$8a` (20 MHz) 36 free running.
+Elite-II speed index 0-15: 1, 2, 3, 4, 6, 8, 10, 12, 14, 16, 20, 24, 32, 40, 48,
+64 MHz; bit 7 = 1 turns badline timing off ([documentation](https://1541u-documentation.readthedocs.io/en/latest/config/turbo_mode.html)).
+The original U64 has another table and ends at 48 MHz (not tried here).
 
 ## Notes
 

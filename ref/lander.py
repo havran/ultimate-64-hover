@@ -36,7 +36,7 @@ CX, CY = 80, -20            # centre of the projection: the horizon is above the
 # Views tried (step 2): (CY, CAMH, TILESZ). "a" is step 1 (about 36 degrees below the
 # horizon at the centre of the screen), "d" a lower camera (about 25 degrees) that
 # sees further.
-VIEWS = {"a": (-20, 243, 10), "d": (5, 170, 14)}
+VIEWS = {"a": (-20, 243, 10), "d": (5, 170, 12)}
 
 SEA_LEVEL, PAD_LEVEL = 2, 8
 LAND, SEA, PAD = 0, 1, 2
