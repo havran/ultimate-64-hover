@@ -15,3 +15,6 @@ __pycache__/
 
 # local settings
 /.claude/settings.local.json
+
+# secrets (ULTIMATE_PASSWORD)
+/.env

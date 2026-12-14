@@ -3,13 +3,16 @@
 # The program selects the fastest CPU speed itself through $D031. For that this script
 # switches "Turbo Control" to "U64 Turbo Registers" (current setting only, not saved to
 # flash). Use -KeepSettings to leave the machine's settings alone.
-# The network password is asked for here (masked) and is not stored anywhere.
+# The network password comes from the environment variable ULTIMATE_PASSWORD, or from a line
+# ULTIMATE_PASSWORD=... in the file -EnvFile (default: .env next to this script, then the
+# development folder below). If neither has it, it is asked for (masked). Never stored by this script.
 # The output is also written to build\ultimate_<program>.txt.
 param(
     [string]$Ip = "192.168.1.228",
     [string]$Prg = (Join-Path $PSScriptRoot "ship.prg"),
     [int]$Seconds = 10,
     [switch]$NoPassword,
+    [string]$EnvFile = "",
     [switch]$KeepSettings
 )
 $ErrorActionPreference = "Stop"
@@ -25,7 +28,23 @@ function Write-Log([string]$text) {
 
 $headers = @{}
 if (-not $NoPassword) {
-    $password = Read-Host "Ultimate network password (Enter if none)" -MaskInput
+    $password = $env:ULTIMATE_PASSWORD
+    $candidates = if ($EnvFile) { @($EnvFile) } else {
+        @((Join-Path $PSScriptRoot ".env"), "e:\Retro Gaming\_commodore64_\_ultimate_64_development_\.env")
+    }
+    foreach ($file in $candidates) {
+        if ($password -or -not (Test-Path -LiteralPath $file)) { continue }
+        foreach ($line in Get-Content -LiteralPath $file) {
+            if ($line -match '^\s*ULTIMATE_PASSWORD\s*=\s*(.*?)\s*$') {
+                $password = $Matches[1].Trim('"', "'")
+                Write-Host "password read from $file"
+                break
+            }
+        }
+    }
+    if (-not $password) {
+        $password = Read-Host "Ultimate network password (Enter if none)" -MaskInput
+    }
     if ($password) { $headers["X-Password"] = $password }
 }
 
