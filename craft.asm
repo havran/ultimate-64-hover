@@ -48,11 +48,15 @@ c_rc    = $fd
 
 SPRDATA = $0400                 ; in the VIC bank: $4400 / $c400
 SPRPTR  = SPRDATA / 64
-C_SPRITE_Y = 50 + 2 * SCR_CY + C_CYOFF
+C_SPRITE_Y = 50 + 2 * SCR_CY + C_CENTRE - C_CVY
         .cerror SCR_CY < 0, "the craft code assumes a projection centre on the screen"
 
 ; ------------------------------------------------------------ setup
 craft_init
+        lda #C_BELOW2           ; the view of the craft (fly.asm changes it)
+        sta c_rb2
+        lda #C_VOFF0
+        sta c_voff
         lda #0
         sta c_yaw
         sta c_tilt
@@ -106,7 +110,11 @@ craft_init
 ; ------------------------------------------------------------ steering
 craft_steer
         lda joyval
+.if FLY
+        and #15                 ; fire is the engine, it does not mask a direction
+.else
         and #31
+.fi
         tax
         lda c_dir,x
         cmp #$ff
@@ -453,6 +461,9 @@ craft_setup
         jsr craft_matrix
         jsr craft_rotate
         jsr craft_light
+.if FLY
+        jsr fly_contact         ; ground, camera height (c_camh), view of the craft
+.else
         lda fz                  ; camera height: the user's, raised over high ground
         clc
         adc #C_SHIPREL
@@ -467,6 +478,7 @@ craft_setup
         bcs +
         lda camhv
 +       sta c_camh
+.fi
         ; shadow: project the outline onto the ground
         lda #255
         sta c_zmin
@@ -615,14 +627,14 @@ cpneg   eor #$ff
         sec
         adc #C_HALFW
 cpx1    sta c_vx,x
-        lda c_ry,x              ; line = (2 * BELOW + y) / z - offset
+        lda c_ry,x              ; line = (2 * below + y) / z - offset
         clc
-        adc #C_BELOW2
+        adc c_rb2
         ldy c_rc
         jsr umul
         lda prod+1
         sec
-        sbc #C_CYOFF
+        sbc c_voff
         sta c_vy,x
         dex
         bpl cproj
@@ -879,6 +891,9 @@ tnrow   inx
 
         .include "craft.inc"
 
+c_rb2   .byte 0                 ; 2 * how far below the camera the picture is seen
+c_voff  .byte 0                 ; screen line of canvas row 0, from the horizon
+c_spry  .byte 0                 ; sprite height of the frame being drawn
 c_st    .byte 0
 c_ct    .byte 0
 c_sy    .byte 0

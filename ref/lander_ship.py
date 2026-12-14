@@ -148,27 +148,26 @@ def recip(z8):
     return L.RECIPZ[SHIPZ + z8]
 
 
-def shadow(cam, camh, cols):
+def shadow(camx, camz, camh, cols):
     """Screen points of the shadow quad and the tile row after which it is drawn."""
     pts, near = [], 127
     for v in SHADOW_VERTS:
         rx, _, rz = rotate(cols, v)
         x, z8 = rx >> 1, rz >> 1
         r = recip(z8)
-        g = ground(cam["x"], cam["z"], x, SHIPZ + z8)
+        g = ground(camx, camz, x, SHIPZ + z8)
         assert 0 <= camh - g < 256
         pts.append((L.CX + R.project(x, r), L.CY + ((camh - g) * r >> 8)))
         near = min(near, z8)
-    fz = (cam["z"] & 255) * L.T >> 8
+    fz = (camz & 255) * L.T >> 8
     row = SHIPZ - L.ZNEAR + near + fz
     assert 0 <= row < 256
     return pts, row >> 5
 
 
-def render_land(cam):
-    """Logical image, class of every pixel and camera height: landscape and shadow."""
-    camh = view_height(cam)
-    pts, row = shadow(cam, camh, matrix(cam["yaw"], cam["tilt"]))
+def render_world(camx, camz, camh, yaw, tilt):
+    """Logical image and class of every pixel: landscape and the craft's shadow."""
+    pts, row = shadow(camx, camz, camh, matrix(yaw, tilt))
 
     def draw_shadow(k, img, owner):
         if k != row:
@@ -179,38 +178,70 @@ def render_land(cam):
         for r, cls in zip(img, keep):                   # black pixels keep the cell colours
             r.cls[:] = cls
 
-    img, cls, _ = L.render_at(cam["x"], cam["z"], camh, after_row=draw_shadow)
+    img, cls, _ = L.render_at(camx, camz, camh, after_row=draw_shadow)
+    return img, cls
+
+
+def render_land(cam):
+    """render_world() for the joystick camera (stage 2): image, classes, camera height."""
+    camh = view_height(cam)
+    img, cls = render_world(cam["x"], cam["z"], camh, cam["yaw"], cam["tilt"])
     return img, cls, camh
 
 
 # ---------------------------------------------------------------- sprites
-def canvas_points(cols):
-    """Vertices as (x, line) before the canvas offset CYOFF."""
+# The craft may be seen from BELOW .. RBMAX above (nearer the ground it moves down on
+# the screen; beyond RBMAX the picture keeps the angle of RBMAX). CVY is the canvas row
+# of a point at the height of the centre and the centre's depth.
+RBMAX = 100
+R0 = L.RECIPZ[SHIPZ]
+
+
+def centre_line(below):
+    """Screen line of the craft's centre, below the line of the projection centre."""
+    return below * R0 >> 7
+
+
+def canvas_points(cols, below=BELOW):
+    """Vertices as (x, y): canvas column and line relative to canvas row CVY."""
+    rb = min(below, RBMAX)
+    base = 2 * rb * R0 >> 8
     out = []
     for v in VERTS:
         rx, ry, rz = rotate(cols, v)
         r = recip(rz >> 1)
         x = abs(rx) * r >> 9
-        y = 2 * BELOW + ry
+        y = 2 * rb + ry
         assert 0 <= y < 256
-        out.append((SPRW // 2 + (-x if rx < 0 else x), y * r >> 8))
+        out.append((SPRW // 2 + (-x if rx < 0 else x), (y * r >> 8) - base))
     return out
 
 
 def _extent():
-    xs, ys = [], []
+    """Extent of canvas_points() over all headings, tilts and view angles."""
+    bases = [(below, 2 * below * R0 >> 8) for below in range(BELOW, RBMAX + 1)]
+    xs, ys = set(), set()
+    seen = set()
     for yaw in range(256):
-        for tilt in range(0, TILTMAX + 1, TSTEP):
-            for x, y in canvas_points(matrix(yaw, tilt)):
-                xs.append(x)
-                ys.append(y)
+        for tilt in range(TILTMAX + 1):
+            cols = matrix(yaw, tilt)
+            for v in VERTS:
+                p = tuple(rotate(cols, v))
+                if p in seen:
+                    continue
+                seen.add(p)
+                rx, ry, rz = p
+                r = recip(rz >> 1)
+                x = abs(rx) * r >> 9
+                xs.add(SPRW // 2 + (-x if rx < 0 else x))
+                ys.update(((2 * below + ry) * r >> 8) - base for below, base in bases)
     return min(xs), max(xs), min(ys), max(ys)
 
 
 _X0, _X1, _Y0, _Y1 = _extent()
 assert 0 <= _X0 and _X1 <= SPRW, ("too wide for two sprites", _X0, _X1)
 assert _Y1 - _Y0 <= SPRH, ("too high for two sprites", _Y0, _Y1)
-CYOFF = _Y0 - (SPRH - (_Y1 - _Y0)) // 2         # line of canvas row 0, below the horizon row
+CVY = -_Y0 + (SPRH - (_Y1 - _Y0)) // 2
 
 
 def pattern_class(dot):
@@ -238,10 +269,11 @@ def _triangle(canvas, p, value):
             canvas[y][x] = value
 
 
-def sprite_canvas(yaw, tilt):
+def sprite_canvas(yaw, tilt, below=BELOW):
     """SPRH rows of SPRW values 0 (transparent) .. 3."""
     cols = matrix(yaw, tilt)
-    pts = [(x, y - CYOFF) for x, y in canvas_points(cols)]
+    pts = [(x, y + CVY) for x, y in canvas_points(cols, below)]
+    assert all(0 <= x <= SPRW and 0 <= y <= SPRH for x, y in pts), (yaw, tilt, below, pts)
     light = [R.dot3(cols[j], R.LIGHT) for j in range(3)]
     canvas = [[0] * SPRW for _ in range(SPRH)]
     for ids, normal, fixed in FACES:
@@ -264,17 +296,17 @@ def sprite_bytes(canvas):
 SPRITE_X = 24 + 2 * (L.CX - SPRW // 2)
 
 
-def sprite_y():
-    return 50 + 2 * L.CY + CYOFF
+def sprite_y(below=BELOW):
+    return 50 + 2 * L.CY + centre_line(below) - CVY
 
 
-def screen_image(img, screen, yaw, tilt):
+def screen_image(img, screen, yaw, tilt, below=BELOW):
     """VIC colour of every pixel of the 320 x 200 screen: bitmap with the sprites over it."""
     land = L.colour_image(img, screen)
     out = [[land[y // 2][x // 2] for x in range(320)] for y in range(200)]
-    for y, row in enumerate(sprite_canvas(yaw, tilt)):
+    for y, row in enumerate(sprite_canvas(yaw, tilt, below)):
         for x, v in enumerate(row):
             if v:
-                sx, sy = SPRITE_X - 24 + 2 * x, sprite_y() - 50 + y
+                sx, sy = SPRITE_X - 24 + 2 * x, sprite_y(below) - 50 + y
                 out[sy][sx] = out[sy][sx + 1] = SPRITE_COLOURS[v]
     return out

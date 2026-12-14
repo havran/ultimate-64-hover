@@ -549,6 +549,30 @@ shadow's two triangles.
 | 200 | 611 473 | 691 263 | 73 % | 55 % |
 | 230 | 543 206 | 627 197 | 66 % | 50 % |
 
+## Lander: krok 5, flying (`lander_fly.prg`)
+
+`-D JOY=1 -D CRAFT=1 -D FLY=1` (spec `ref/lander_fly.py`, code `fly.asm`).
+
+- **Joystick**: the directions turn and tilt the craft, **fire is the engine**. The
+  engine pushes along the craft's "up", so it flies where it leans. Switch autofire off.
+- **Physics**, per rendered frame: gravity, thrust, a drag of 1/64 on every velocity
+  (so the speed has a limit, about 6 tiles/s sideways), ceiling at height 175.
+- **Landing**: only on the pad, slowly (down and sideways) and almost upright. Anything
+  else is a crash: the craft tumbles and flashes for 1.5 s and starts again on the pad.
+- **Camera**: follows the craft and never goes below height 140; nearer the ground the
+  craft moves down on the screen to its shadow, drawn from the steeper angle (up to
+  100 below the camera).
+- There is no panel yet: no fuel, height or speed readout (next stages).
+
+`run_fly_test.py` (py65): 1221 frames with 2 landings, 7 crashes (falling, hard,
+sliding, tilted, on hills, into the sea) and 7 new starts; state, sprite height,
+corners, bitmap, screen RAM and sprites exact. Cycles average 682 163, worst 762 983
+(61 % of a PAL frame at 64x, 81 % at 48x; estimate, no badlines or sprite fetches).
+VICE: `python vice/run_lander_vice.py --fly --cells --view=d --cut=5`, 0 wrong pixels
+standing, climbing and high up (the flashing after a crash is not in this check). Real
+Ultimate 64-II, `$d031` = `$8f`: 50 frames/s synced, 84 free running on the pad; flown
+through the API: take off, flight, crash and new start. NTSC has not been tried.
+
 ## Notes
 
 - Stage A was rewritten from the description in `CLAUDE.md`; the original sources

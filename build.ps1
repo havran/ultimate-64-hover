@@ -47,6 +47,8 @@ $landers = @(
     @{ name = "lander_joy";    grid = @("12", "12", "5", "170", "2", "5"); defines = @("-D", "CELLS=1", "-D", "JOY=1") }
     # step 4: the craft in four sprites, with its shadow on the ground
     @{ name = "lander_craft";  grid = @("12", "12", "5", "170", "2", "5"); defines = @("-D", "CELLS=1", "-D", "JOY=1", "-D", "CRAFT=1") }
+    # step 5: thrust, gravity, landing on the pad and crashing
+    @{ name = "lander_fly";    grid = @("12", "12", "5", "170", "2", "5"); defines = @("-D", "CELLS=1", "-D", "JOY=1", "-D", "CRAFT=1", "-D", "FLY=1") }
 )
 foreach ($p in $landers) {
     Invoke-Step python (@("gen_lander.py") + $p.grid)

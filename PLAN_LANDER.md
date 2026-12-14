@@ -31,6 +31,11 @@ za behu do 4 multicolor sprajtov (2 x 2), tieň v bitmape, kamera sleduje loď, 
 natáča do smeru letu a nakláňa. Program `lander_craft.prg`. Sprajty nechávajú krajine
 všetky farby; štyri sprajty ostávajú voľné na strely a nepriateľov (a multiplexer).
 
+Etapa 3 je hotová (py65, VICE, Ultimate cez API): ťah na fire, gravitácia, odpor,
+strop, pristátie len na ploche (pomaly a takmer rovno), inak náraz a reštart na ploche.
+Program `lander_fly.prg`. Kamera pod výšku 140 neklesá, pri zemi klesá loď po
+obrazovke k tieňu. Konštanty letu sú v `ref/lander_fly.py`.
+
 ## Kľúčové rozhodnutie: kamera sa neotáča
 
 Kamera ostáva s pevnou orientáciou a iba sleduje loď (posun x, z, prípadne výška).

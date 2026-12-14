@@ -15,6 +15,8 @@
 ;              direction too (tests, or the Ultimate's API)
 ;   CRAFT=0|1  the player's craft in sprites with its shadow (craft.asm, gen_craft.py;
 ;              needs JOY=1)
+;   FLY=0|1    thrust, gravity, landing and crashing (fly.asm; needs CRAFT=1): the
+;              joystick turns and tilts the craft, fire is the engine
 ;   STOPAT=n   freeze after showing frame n (VICE screenshot check)
 ;   SHOWFPS=0|1 counter in the corner (default on, off with TEST)
 ;   FREERUN=1  start without waiting for the display (SPACE toggles)
@@ -32,7 +34,9 @@ CELLS   = 0
 CLEAR   = 1
 JOY     = 0
 CRAFT   = 0
+FLY     = 0
         .endweak
+        .cerror FLY && !CRAFT, "flying needs the craft"
         .cerror CRAFT && !JOY, "the craft needs the joystick camera"
 COLOR   = 1                     ; fill.asm: column range per character row
 
@@ -122,6 +126,9 @@ joyval  = $cc           ; this frame's pressed directions, 1 bits
 .if CRAFT
         jsr craft_init
 .fi
+.if FLY
+        jsr fly_start
+.fi
 
 main_loop
 .if !TEST
@@ -147,6 +154,9 @@ main_loop
         lda #0
         sta $d020
         jsr wait_flip
+.if FLY
+        jsr craft_show
+.fi
 .if COUNTER
         jsr frame_shown
 .fi
@@ -205,9 +215,13 @@ CUTCELL = 1000 - CUTROWS * 40   ; first cell of the cut rows
 ; y = CY + (CAMH - h) * r >> 8 by quarter squares with r patched in once per row.
 draw_land
 .if JOY
+.if FLY
+        jsr fly_step
+.else
         jsr camera_move
 .if CRAFT
         jsr craft_steer
+.fi
 .fi
         lda camx+1
         sta camtx
@@ -880,6 +894,9 @@ scryhi  .fill NPOINTS
 .if CRAFT
         * = $4500               ; above the sprites of buffer A, below its bitmap
         .include "craft.asm"
+.if FLY
+        .include "fly.asm"
+.fi
         .cerror * > $6000, "the craft code overlaps the bitmap at $6000"
 .fi
         .include "lander_map.inc"

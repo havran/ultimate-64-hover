@@ -8,6 +8,8 @@ and colour with ref/lander.py.
 (default frames: 40 41).
 --craft (with --view=d --cut=5) adds the craft: CRAFT=1 build, the same joystick, and
 the sprites are compared too (default frames: 2 40 41).
+--fly (with --view=d --cut=5) flies it: FLY=1 build, "fire + up" held from the pad on
+(default frames: 1 40 90).
 
 Needs x64sc: on Linux with xvfb-run on the PATH; elsewhere x64sc from the environment
 variable X64SC, the PATH or the VICE folder of the development machine (started once per
@@ -49,7 +51,7 @@ def stub_roms():
             f.write(data)
 
 
-def build(name, n, cells, joy=False, craft=False):
+def build(name, n, cells, joy=False, craft=False, fly=False):
     LT.gen_lander.main(L.TILESX, L.TILESZ)
     if craft:
         import gen_craft
@@ -60,7 +62,7 @@ def build(name, n, cells, joy=False, craft=False):
     lbl = prg[:-4] + ".lbl"
     subprocess.run([LT.ASM, "-a", "-q", "lander.asm", "-o", prg, "-l", lbl, "-D", "SHOWFPS=0",
                     "-D", "TILESX=%d" % L.TILESX, "-D", "TILESZ=%d" % L.TILESZ,
-                    "-D", "JOY=%d" % joy, "-D", "CRAFT=%d" % craft, "-D", "CELLS=%d" % cells, "-D", "STARTFRAME=%d" % start, "-D", "STOPAT=%d" % n],
+                    "-D", "JOY=%d" % joy, "-D", "CRAFT=%d" % craft, "-D", "FLY=%d" % fly, "-D", "CELLS=%d" % cells, "-D", "STARTFRAME=%d" % start, "-D", "STOPAT=%d" % n],
                    cwd=ROOT, check=True)
     labels = {}
     for line in open(lbl):
@@ -98,10 +100,11 @@ def main():
     args = sys.argv[1:]
     cells = 1 if "--cells" in args else 0
     model = "-ntsc" if "--ntsc" in args else "-pal"
-    craft = "--craft" in args
+    fly = "--fly" in args
+    craft = fly or "--craft" in args
     joy = craft or "--joy" in args
-    held = L.JOY_UP | L.JOY_RIGHT
-    frames = [int(a) for a in args if a.isdigit()] or ([2, 40, 41] if craft else [40, 41] if joy else [112, 113])
+    held = L.JOY_UP | (L.JOY_FIRE if fly else L.JOY_RIGHT)
+    frames = [int(a) for a in args if a.isdigit()] or ([1, 40, 90] if fly else [2, 40, 41] if craft else [40, 41] if joy else [112, 113])
     opt = {a.split("=")[0]: a.split("=")[1] for a in args if a.startswith("--") and "=" in a}
     if "--view" in opt:
         cy, camh, rows = L.VIEWS[opt["--view"]]
@@ -114,8 +117,8 @@ def main():
     failed = False
     for n in frames:
         tag = "lander_v%d_frame%d%s" % (2 if cells else 1, n, "_ntsc" if model == "-ntsc" else "")
-        tag += "_craft" if craft else "_joy" if joy else ""
-        prg, shown, labels = build(tag, n, cells, joy, craft)
+        tag += "_fly" if fly else "_craft" if craft else "_joy" if joy else ""
+        prg, shown, labels = build(tag, n, cells, joy, craft, fly)
         halt, press = labels["halt"], ""
         if joy:     # stop before the first frame and hold the joystick through joyinj
             press = "break %04x\ng 080d\n> %04x %02x\ndel 2\n" % (
@@ -136,7 +139,15 @@ def main():
                         "-limitcycles", str(4000000 + 1400000 * (shown + 2))],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=300)
         assert os.path.exists(shot), "VICE wrote no screenshot"
-        if craft:
+        if fly:
+            import lander_fly as F
+            import lander_ship as SH
+            cam = F.fly_start()
+            for _ in range(shown + 1):
+                cam = F.fly_step(cam, held)
+            img, cls, camh, below = F.render(cam)
+            print("    frame %d: alt %d, %d below the camera, mode %d" % (n, cam["alt"] >> 8, below, cam["mode"]))
+        elif craft:
             import lander_ship as SH
             cam = SH.craft_start()
             for _ in range(shown + 1):
@@ -151,7 +162,7 @@ def main():
             img, cls, _ = L.render(n)
         screen = L.cells(cls) if cells else [0 if i >= 1000 - 40 * L.CUTROWS else L.CELL[L.LAND] for i in range(1000)]
         if craft:
-            want = SH.screen_image(img, screen, cam["yaw"], cam["tilt"])
+            want = SH.screen_image(img, screen, cam["yaw"], cam["tilt"], below if fly else SH.BELOW)
         else:
             colours = L.colour_image(img, screen)
             want = [[colours[y // 2][x // 2] for x in range(320)] for y in range(200)]

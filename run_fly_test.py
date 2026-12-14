@@ -1,0 +1,222 @@
+"""Fly the TEST build of lander.asm (FLY=1) in py65 and compare it with
+ref/lander_fly.py in every frame: position, velocities, height, heading, tilt and
+mode, camera height, sprite height, corners, bitmap, screen RAM and the sprites.
+
+    python run_fly_test.py
+
+The script takes off, lands, flies in every direction, hits the ceiling, the sea,
+hills and the pad in every wrong way, and starts again after a crash.
+"""
+import run_craft_test as CT
+import lander as L
+import lander_fly as F
+import lander_ship as SH
+
+LT, R, T, JT = CT.LT, CT.R, CT.T, CT.JT
+UP, DOWN, LEFT, RIGHT, FIRE = CT.UP, CT.DOWN, CT.LEFT, CT.RIGHT, CT.FIRE
+
+FIELDS = (("x", None), ("z", None), ("alt", "f_alt"), ("vx", "f_vx"), ("vz", "f_vz"), ("vy", "f_vy"),
+          ("yaw", "c_yaw"), ("tilt", "c_tilt"), ("mode", "f_mode"), ("timer", "f_timer"))
+
+
+def build(name):
+    return CT.build(name, FLY=1)
+
+
+def state(m):
+    mem, lb = m.mem, m.labels
+    word = lambda a: mem[a] | mem[a + 1] << 8
+    s = {"x": word(lb["camx"]) << 8 | mem[lb["f_xfrac"]], "z": word(lb["camz"]) << 8 | mem[lb["f_zfrac"]],
+         "alt": word(lb["f_alt"])}
+    for k in ("vx", "vz", "vy"):
+        v = word(lb["f_" + k])
+        s[k] = v - 65536 if v >= 32768 else v
+    for k, label in (("yaw", "c_yaw"), ("tilt", "c_tilt"), ("mode", "f_mode"), ("timer", "f_timer")):
+        s[k] = mem[lb[label]]
+    return s
+
+
+def poke(m, s):
+    """Write the whole state s into the machine."""
+    mem, lb = m.mem, m.labels
+
+    def put(label, value, n):
+        for i in range(n):
+            mem[lb[label] + i] = value >> (8 * i) & 255
+    put("camx", s["x"] >> 8, 2)
+    put("camz", s["z"] >> 8, 2)
+    put("f_xfrac", s["x"], 1)
+    put("f_zfrac", s["z"], 1)
+    for k in ("alt", "vx", "vz", "vy"):
+        put("f_" + k, s[k], 2)
+    for k, label in (("yaw", "c_yaw"), ("tilt", "c_tilt"), ("mode", "f_mode"), ("timer", "f_timer")):
+        put(label, s[k], 1)
+
+
+def check(m, s, n):
+    mem, lb = m.mem, m.labels
+    got = state(m)
+    if got != s:
+        raise AssertionError("frame %d: state differs\n got  %s\n want %s" % (n, got, s))
+    img, cls, camh, below = F.render(s)
+    for name, value in (("c_camh", camh), ("f_below", below), ("c_spry", SH.sprite_y(below))):
+        if mem[lb[name]] != value:
+            raise AssertionError("frame %d: %s is %d, want %d" % (n, name, mem[lb[name]], value))
+    if LT.corners(m) != list(L.corners(F.cam_x(s), F.cam_z(s), camh)):
+        raise AssertionError("frame %d: corners differ" % n)
+    want = bytes(R.to_bitmap(img))
+    base = mem[T.BACKHI] << 8
+    if bytes(mem[base:base + 8000]) != want:
+        raise AssertionError(T.diff_report("frame %d" % n, bytes(mem[base:base + 8000]), want))
+    back = LT.SCREENS[1 if mem[T.BACKHI] == 0xE0 else 0]
+    m.screens[back] = L.cells(cls)
+    for a in LT.SCREENS:
+        if list(mem[a:a + 1000]) != m.screens[a]:
+            raise AssertionError("frame %d: screen RAM $%04x differs" % (n, a))
+    want_s = SH.sprite_bytes(SH.sprite_canvas(s["yaw"], s["tilt"], below))
+    got_s = CT.sprites(m)
+    if got_s != want_s:
+        raise AssertionError("frame %d (yaw %d tilt %d below %d): sprites differ in %d bytes"
+                             % (n, s["yaw"], s["tilt"], below, sum(a != b for a, b in zip(got_s, want_s))))
+
+
+class Flight:
+    def __init__(self, machine):
+        self.m, self.s, self.n = machine, F.fly_start(), 0
+        self.cycles, self.events, self.yaws, self.belows = [], [], set(), set()
+        self.top = 0
+
+    def run(self, joy, frames, until=None):
+        """joy: bits, or a function of the state. Stops early when until(state) holds."""
+        for _ in range(frames):
+            bits = joy(self.s) if callable(joy) else joy
+            self.cycles.append(JT.run_frame(self.m, bits))
+            before, self.s = self.s["mode"], F.fly_step(self.s, bits)
+            check(self.m, self.s, self.n)
+            if self.s["mode"] != before:
+                self.events.append((self.n, before, self.s["mode"]))
+            self.n += 1
+            self.yaws.add(self.s["yaw"])
+            self.belows.add(F.view(self.s)[1])
+            self.top = max(self.top, self.s["alt"] >> 8)
+            if until and until(self.s):
+                return
+
+    def place(self, **changes):
+        """Change the state (reference and machine) before the next frame."""
+        self.s = dict(self.s, **changes)
+        JT.to_loop(self.m)
+        poke(self.m, self.s)
+
+    def over_pad(self, height, **changes):
+        """Stand height (8.8) over the pad, flying."""
+        start = F.fly_start()
+        self.place(x=start["x"], z=start["z"], alt=F.STARTALT + height, mode=F.FLYING, timer=0,
+                   vx=changes.pop("vx", 0), vz=changes.pop("vz", 0), vy=changes.pop("vy", 0),
+                   yaw=changes.pop("yaw", 0), tilt=changes.pop("tilt", 0))
+
+    def expect(self, mode, what):
+        assert self.s["mode"] == mode, "%s: mode %d, want %d (frame %d, %s)" % (what, self.s["mode"], mode,
+                                                                            self.n, self.s)
+
+
+def scripted(machine):
+    f = Flight(machine)
+    brake = lambda s: FIRE if s["vy"] < -120 else 0
+    landed = lambda s: s["mode"] == F.LANDED
+    crashed = lambda s: s["mode"] == F.CRASHED
+
+    f.run(0, 8)
+    f.expect(F.LANDED, "standing on the pad")
+    f.run(FIRE, 25)
+    f.expect(F.FLYING, "take off")
+    f.run(brake, 200, until=landed)
+    f.expect(F.LANDED, "gentle hop")
+    f.run(FIRE, 45)
+    for d in (UP, UP | RIGHT, RIGHT, DOWN | RIGHT, DOWN, DOWN | LEFT, LEFT, UP | LEFT, UP):
+        f.run(FIRE | d, 10)
+        f.run(d, 5)
+    f.run(FIRE, 130)                                    # to the ceiling
+    assert f.top == F.ALT_MAX, "no ceiling"
+    f.run(0, 250, until=crashed)                        # fall from there
+    f.expect(F.CRASHED, "falling")
+    f.run(FIRE | UP, F.CRASH_FRAMES)                    # the stick does nothing now
+    f.expect(F.LANDED, "start again")
+
+    f.over_pad(128, vy=-150)
+    f.run(0, 3)
+    f.expect(F.LANDED, "soft touch")
+    f.over_pad(128, vy=-300)
+    f.run(0, 2)
+    f.expect(F.CRASHED, "hard touch")
+    f.run(0, F.CRASH_FRAMES)
+    f.over_pad(128, vy=-150, vx=700)
+    f.run(0, 2)
+    f.expect(F.CRASHED, "sliding sideways")
+    f.run(0, F.CRASH_FRAMES)
+    f.over_pad(128, vy=-150, vz=-700)
+    f.run(0, 2)
+    f.expect(F.CRASHED, "sliding backwards")
+    f.run(0, F.CRASH_FRAMES)
+    f.over_pad(128, vy=-150, tilt=16, yaw=64)
+    f.run(RIGHT, 2)
+    f.expect(F.CRASHED, "tilted")
+    f.run(0, F.CRASH_FRAMES)
+    for name, want in (("hills", lambda g: g >= 70), ("sea", lambda g: g == 0)):
+        x, z = high_or_low(want)
+        f.place(x=x << 8 | 77, z=z << 8 | 200, alt=(SH.ground(x, z, 0, SH.SHIPZ) + F.GEAR) * 256 + 400,
+                mode=F.FLYING, timer=0, vx=0, vz=0, vy=-150, yaw=0, tilt=0)
+        f.run(0, 60, until=crashed)
+        f.expect(F.CRASHED, name)
+        f.run(0, F.CRASH_FRAMES)
+    f.place(x=(65530 << 8), z=(65530 << 8), alt=120 * 256, vx=4000, vz=4000, vy=0, mode=F.FLYING,
+            yaw=32, tilt=16)
+    f.run(FIRE | UP | RIGHT, 30)                        # across the wrap of the map
+    f.place(x=(40 << 8), z=(40 << 8), alt=120 * 256, vx=-4000, vz=-4000, vy=0, mode=F.FLYING,
+            yaw=160, tilt=16)
+    f.run(FIRE | DOWN | LEFT, 30)
+    return f
+
+
+def high_or_low(want):
+    import random
+    rnd = random.Random(3)
+    while True:
+        x, z = rnd.randrange(65536), rnd.randrange(65536)
+        if want(SH.ground(x, z, 0, SH.SHIPZ)):
+            return x, z
+
+
+def selftest():
+    print("self test: broken gravity and broken steering, expect mismatches")
+    for what, label, offset, old, new in (("gravity", "fnothrust", 5, F.GRAVITY, F.GRAVITY + 1),
+                                          ("steering", "c_dir", 1, 0, 128)):
+        m = build("fly_broken")
+        a = m.labels[label] + offset
+        assert m.mem[a] == old, (what, m.mem[a])
+        m.mem[a] = new
+        try:
+            Flight(m).run(FIRE | UP, 20)
+        except AssertionError as e:
+            print("    %s detected: %s" % (what, str(e).splitlines()[0]))
+            continue
+        raise AssertionError("%s still passes: the test is vacuous" % what)
+
+
+def main():
+    JT.setup()
+    f = scripted(build("fly_test"))
+    landings = sum(new == F.LANDED and old == F.FLYING for _, old, new in f.events)
+    crashes = sum(new == F.CRASHED for _, old, new in f.events)
+    restarts = sum(old == F.CRASHED for _, old, new in f.events)
+    assert landings >= 2 and crashes >= 7 and restarts >= 7 and len(f.yaws) == 32 and len(f.belows) > 20, \
+        "the flight does not cover enough: %s" % ((landings, crashes, restarts, len(f.yaws), len(f.belows)),)
+    print("%d frames exact; %d landings, %d crashes, %d new starts, %d headings, craft %d..%d below the camera"
+          % (f.n, landings, crashes, restarts, len(f.yaws), min(f.belows), max(f.belows)))
+    LT.report(f.cycles)
+    selftest()
+    print("OK")
+
+
+if __name__ == "__main__":
+    main()
