@@ -10,6 +10,9 @@
 ;              time this buffer was used
 ;   TEST=1     no VIC setup and no raster wait (py65 harness)
 ;   STARTFRAME=n first frame of the camera path
+;   JOY=0|1    0: the camera follows the fixed path, 1: joystick in port 2 flies it
+;              (fire + up/down: height, stops forwards/backwards). A 0 bit written to joyinj presses a
+;              direction too (tests, or the Ultimate's API)
 ;   STOPAT=n   freeze after showing frame n (VICE screenshot check)
 ;   SHOWFPS=0|1 counter in the corner (default on, off with TEST)
 ;   FREERUN=1  start without waiting for the display (SPACE toggles)
@@ -25,6 +28,7 @@ TILESX  = 12
 TILESZ  = 10
 CELLS   = 0
 CLEAR   = 1
+JOY     = 0
         .endweak
 COLOR   = 1                     ; fill.asm: column range per character row
 
@@ -75,6 +79,14 @@ cwid    = $be
 rptr    = $c0           ; 2 bytes
 dbase   = $c2           ; 0 or 50: lists of buffer A or B in dlist
 fogj    = $c3           ; fog: rows from the back
+; joystick camera (JOY=1)
+camx    = $c4           ; 2 bytes: camera position, tile units in 8.8
+camz    = $c6           ; 2 bytes
+velx    = $c8           ; signed, tile units / 256 per frame
+velz    = $c9
+camhv   = $ca           ; camera height above the sea
+joyinj  = $cb           ; ANDed into the joystick port: 0 bits press
+joyval  = $cc           ; this frame's pressed directions, 1 bits
 
         .include "lib/zp.asm"
         .include "lib/init.asm"
@@ -86,6 +98,23 @@ fogj    = $c3           ; fog: rows from the back
         sta framecnt
         jsr land_colours
         jsr qtab_init           ; slopes of short edges
+.if JOY
+        lda #<CAMX0
+        sta camx
+        lda #>CAMX0
+        sta camx+1
+        lda #<CAMZ0
+        sta camz
+        lda #>CAMZ0
+        sta camz+1
+        lda #0
+        sta velx
+        sta velz
+        lda #CAMH
+        sta camhv
+        lda #$ff
+        sta joyinj
+.fi
 
 main_loop
 .if !TEST
@@ -165,6 +194,19 @@ CUTCELL = 1000 - CUTROWS * 40   ; first cell of the cut rows
 ; scrx/scry. x = (CX << 8 - (HALFW + fx) * r + column * TILE * r) >> 8 by adding,
 ; y = CY + (CAMH - h) * r >> 8 by quarter squares with r patched in once per row.
 draw_land
+.if JOY
+        jsr camera_move
+        lda camx+1
+        sta camtx
+        ldy camx
+        lda fract,y
+        sta fx
+        lda camz+1
+        sta camtz
+        ldy camz
+        lda fract,y
+        sta fz
+.else
         ldx framecnt
         lda pathxhi,x
         sta camtx
@@ -176,6 +218,7 @@ draw_land
         ldy pathzlo,x
         lda fract,y
         sta fz
+.fi
         sec                     ; depth of corner row 0
         lda #<ZNEAR
         sbc fz
@@ -244,7 +287,11 @@ prow    ldx zk                  ; r = 1/z of this row
         sta ccount
 pcol    ldy mx
         sec
+.if JOY
+        lda camhv
+.else
         lda #CAMH
+.fi
         sbc (hrow),y
         tay
         sec
@@ -546,6 +593,110 @@ pnext   inx
         inx
         jmp pline
 pdone   rts
+.fi
+
+; ------------------------------------------------------------ joystick camera
+.if JOY
+; one frame of camera movement (ref/lander.py camera_step)
+camera_move
+        lda #$ff                ; port A all high: the joystick pulls lines low
+        sta $dc00
+        lda $dc00
+        and joyinj
+        eor #$ff
+        sta joyval              ; bit 0 up, 1 down, 2 left, 3 right, 4 fire
+        lsr a
+        lsr a
+        and #3                  ; bit 0 left, bit 1 right
+        tax
+        lda velx
+        jsr axis
+        sta velx
+        lda joyval
+        and #16
+        bne cheight
+        lda joyval
+        and #3                  ; bit 0 up, bit 1 down
+        tay
+        ldx zbits,y
+        jmp zmove
+cheight lda #0                  ; fire: no flight forwards or backwards
+        sta velz
+        lda joyval
+        lsr a
+        bcc notup
+        lda camhv
+        clc
+        adc #HSTEP
+        cmp #CAMH_MAX
+        bcc seth
+        lda #CAMH_MAX
+seth    sta camhv
+        jmp move
+notup   lsr a
+        bcc move
+        lda camhv
+        sec
+        sbc #HSTEP
+        cmp #CAMH_MIN
+        bcs seth
+        lda #CAMH_MIN
+        bne seth
+zmove   lda velz
+        jsr axis
+        sta velz
+move    ldx #0                  ; position += sign extended velocity
+        lda velx
+        bpl +
+        dex
++       clc
+        adc camx
+        sta camx
+        txa
+        adc camx+1
+        sta camx+1
+        ldx #0
+        lda velz
+        bpl +
+        dex
++       clc
+        adc camz
+        sta camz
+        txa
+        adc camz+1
+        sta camz+1
+        rts
+
+; A = velocity, X: bit 0 = push negative (wins), bit 1 = positive, 0 = drag
+axis    cpx #0
+        beq adrag
+        cpx #2
+        beq apos
+        sec
+        sbc #ACCEL
+        bpl +
+        cmp #256-VMAX
+        bcs +
+        lda #256-VMAX
++       rts
+apos    clc
+        adc #ACCEL
+        bmi +
+        cmp #VMAX
+        bcc +
+        lda #VMAX
++       rts
+adrag   cmp #0
+        beq +
+        bmi aneg
+        sec
+        sbc #DRAG
+        rts
+aneg    clc
+        adc #DRAG
++       rts
+
+zbits   .byte 0, 2, 1, 1        ; joystick up/down bits -> axis input
 .fi
 
 ; ------------------------------------------------------------ clear

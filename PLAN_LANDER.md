@@ -18,7 +18,13 @@ Hotové a overené (py65 pixel po pixeli, Ultimate 64-II):
   (`$8F`) a 67 až 78 FPS pri 48 MHz s badlines (`$0E`). Na loď a objekty teda pri
   48 MHz zostáva asi štvrtina snímky, pri 64 MHz asi polovica.
 
-Program: `lander_v2_d_cut5.prg`. Podrobnosti a čísla v `README.md` (Lander krok 1 a 2).
+Programy: `lander_v2_d_cut5.prg` (pevná dráha), `lander_joy.prg` (joystick).
+Podrobnosti a čísla v `README.md` (Lander krok 1 až 3).
+
+Etapa 1 je hotová (py65, VICE, Ultimate cez API); skutočný joystick ešte treba skúsiť:
+hore/dole dopredu a dozadu, vľavo/vpravo do strán, fire + hore/dole výška.
+Najhoršia snímka je pri nízkej výške (765 k cyklov, odhadom 81 % pri 48 MHz a 61 %
+pri 64 MHz), teda pri 48 MHz na loď ostáva už len asi pätina snímky.
 
 ## Kľúčové rozhodnutie: kamera sa neotáča
 

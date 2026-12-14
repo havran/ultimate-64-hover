@@ -119,9 +119,46 @@ def tile_level(x, z):
 TMAP = [[(lambda c, l: c << 4 | l)(*tile_level(x, z)) for x in range(MAPN)] for z in range(MAPN)]
 
 
+# ---------------------------------------------------------------- joystick camera
+JOY_UP, JOY_DOWN, JOY_LEFT, JOY_RIGHT, JOY_FIRE = 1, 2, 4, 8, 16     # as on $dc00
+ACCEL, DRAG, VMAX = 2, 1, 48            # velocity: tile units / 256 per frame
+HSTEP, CAMH_MIN, CAMH_MAX = 2, 110, 230     # camera height; CAMH_MIN is above every hill
+CAMX0, CAMZ0 = path(112)                # start: the pad in view
+
+
+def camera_start():
+    return {"x": CAMX0, "z": CAMZ0, "h": CAMH, "vx": 0, "vz": 0}
+
+
+def _axis(v, neg, pos):
+    if neg:
+        return max(v - ACCEL, -VMAX)
+    if pos:
+        return min(v + ACCEL, VMAX)
+    return v - DRAG if v > 0 else v + DRAG if v < 0 else 0
+
+
+def camera_step(cam, joy):
+    """Camera after one frame with the joystick bits joy (1 = pressed). With fire,
+    up and down change the height and the flight forwards or backwards stops at once
+    (no drifting while changing the height); else they fly forwards and backwards."""
+    c = dict(cam)
+    fire = bool(joy & JOY_FIRE)
+    c["vx"] = _axis(c["vx"], joy & JOY_LEFT, joy & JOY_RIGHT)
+    if fire and joy & JOY_UP:
+        c["h"] = min(c["h"] + HSTEP, CAMH_MAX)
+    elif fire and joy & JOY_DOWN:
+        c["h"] = max(c["h"] - HSTEP, CAMH_MIN)
+    c["vz"] = 0 if fire else _axis(c["vz"], joy & JOY_DOWN, joy & JOY_UP)
+    c["x"] = (c["x"] + c["vx"]) & 0xFFFF
+    c["z"] = (c["z"] + c["vz"]) & 0xFFFF
+    return c
+
+
 # ---------------------------------------------------------------- frame
-def corners(camx, camz):
+def corners(camx, camz, camh=None):
     """Screen x and y of all (TILESX + 1) * (TILESZ + 1) corners, row 0 nearest."""
+    camh = CAMH if camh is None else camh
     tx, tz = camx >> 8, camz >> 8
     fx, fz = (camx & 255) * T >> 8, (camz & 255) * T >> 8
     sx, sy = [], []
@@ -132,7 +169,7 @@ def corners(camx, camz):
         for c in range(TILESX + 1):
             h = row[(tx - TILESX // 2 + c) & MASK]
             sx.append(acc >> 8)
-            sy.append(CY + ((CAMH - h) * r >> 8))
+            sy.append(CY + ((camh - h) * r >> 8))
             acc += T * r
     return sx, sy
 
@@ -208,13 +245,17 @@ def split(ids, sy):
 
 
 def render(t, orient=False, quads=True):
+    """render_at() for frame t of the fixed path."""
+    return render_at(*path(t), orient=orient, quads=quads)
+
+
+def render_at(camx, camz, camh=None, orient=False, quads=True):
     """Logical image, class of every pixel (None = not drawn), polygons drawn.
     For a quad, V2 paints the cells after each part (split()), the bitmap is the same.
 
     orient=True also draws polygons that face away (vertex order reversed);
     quads=False draws two triangles per tile (step 1)."""
-    camx, camz = path(t)
-    sx, sy = corners(camx, camz)
+    sx, sy = corners(camx, camz, camh)
     owner = [None]
     img = [_Row(owner) for _ in range(H)]
     count = 0
@@ -277,6 +318,9 @@ def check_bounds(frames=256):
     assert TILESX // 2 * T + T - 1 <= 255 and (TILESX + 1) * (TILESZ + 1) <= 256
     assert ZNEAR - T + 1 > 0 and ZNEAR + TILESZ * T < len(RECIPZ)
     assert max(max(r) for r in HMAP) <= CAMH and min(min(r) for r in HMAP) >= 0
+    # joystick camera: CAMH - h stays in 0..255, velocity in a signed byte
+    assert max(max(r) for r in HMAP) <= CAMH_MIN <= CAMH_MAX <= 255 - HSTEP
+    assert 0 < ACCEL and 0 < DRAG and ACCEL + VMAX < 128
     for t in range(frames):
         sx, sy = corners(*path(t))
         assert all(-32768 <= x < 32768 for x in sx) and all(CY <= y < 256 + CY for y in sy)

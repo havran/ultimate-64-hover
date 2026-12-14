@@ -42,6 +42,8 @@ $landers = @(
     # view "d", fog over 2 rows, 4 or 5 character rows cut at the bottom (5: the choice)
     @{ name = "lander_v2_d_cut4"; grid = @("12", "12", "5", "170", "2", "4"); defines = @("-D", "CELLS=1") }
     @{ name = "lander_v2_d_cut5"; grid = @("12", "12", "5", "170", "2", "5"); defines = @("-D", "CELLS=1") }
+    # the same view flown with the joystick in port 2 (step 3)
+    @{ name = "lander_joy";    grid = @("12", "12", "5", "170", "2", "5"); defines = @("-D", "CELLS=1", "-D", "JOY=1") }
 )
 foreach ($p in $landers) {
     Invoke-Step python (@("gen_lander.py") + $p.grid)

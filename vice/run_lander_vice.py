@@ -2,8 +2,10 @@
 ROMs (no real ROMs needed), freeze after frame n, screenshot, compare every pixel
 and colour with ref/lander.py.
 
-    python vice/run_lander_vice.py [--cells] [--ntsc] [--view=d] [--fog=n] [--cut=n] [frame ...]
+    python vice/run_lander_vice.py [--cells] [--ntsc] [--view=d] [--fog=n] [--cut=n] [--joy] [frame ...]
                                                         default frames: 112 113
+--joy checks the JOY=1 build: the monitor holds "up + right" from the first frame on
+(default frames: 40 41).
 
 Needs x64sc: on Linux with xvfb-run on the PATH; elsewhere x64sc from the environment
 variable X64SC, the PATH or the VICE folder of the development machine (started once per
@@ -45,17 +47,23 @@ def stub_roms():
             f.write(data)
 
 
-def build(name, n, cells):
+def build(name, n, cells, joy=False):
     LT.gen_lander.main(L.TILESX, L.TILESZ)
     prg = os.path.join(LT.T.BUILD, name + ".prg")
-    start = max(0, (n - 2) & ~1)     # even start: buffer A shows even frames from it
+    # even start: buffer A shows even frames from it; the joystick camera moves from 0 on
+    start = 0 if joy else max(0, (n - 2) & ~1)
     lbl = prg[:-4] + ".lbl"
     subprocess.run([LT.ASM, "-a", "-q", "lander.asm", "-o", prg, "-l", lbl, "-D", "SHOWFPS=0",
                     "-D", "TILESX=%d" % L.TILESX, "-D", "TILESZ=%d" % L.TILESZ,
-                    "-D", "CELLS=%d" % cells, "-D", "STARTFRAME=%d" % start, "-D", "STOPAT=%d" % n],
+                    "-D", "JOY=%d" % joy, "-D", "CELLS=%d" % cells, "-D", "STARTFRAME=%d" % start, "-D", "STOPAT=%d" % n],
                    cwd=ROOT, check=True)
-    halt = next(int(line.split("$")[1], 16) for line in open(lbl) if line.split("=")[0].strip() == "halt")
-    return prg, n - start, halt
+    labels = {}
+    for line in open(lbl):
+        name, _, value = line.partition("=")
+        value = value.strip()
+        if value.startswith("$"):
+            labels[name.strip()] = int(value[1:], 16)
+    return prg, n - start, labels
 
 
 def compare(shot, want):
@@ -85,7 +93,9 @@ def main():
     args = sys.argv[1:]
     cells = 1 if "--cells" in args else 0
     model = "-ntsc" if "--ntsc" in args else "-pal"
-    frames = [int(a) for a in args if a.isdigit()] or [112, 113]
+    joy = "--joy" in args
+    held = L.JOY_UP | L.JOY_RIGHT
+    frames = [int(a) for a in args if a.isdigit()] or ([40, 41] if joy else [112, 113])
     opt = {a.split("=")[0]: a.split("=")[1] for a in args if a.startswith("--") and "=" in a}
     if "--view" in opt:
         cy, camh, rows = L.VIEWS[opt["--view"]]
@@ -98,7 +108,12 @@ def main():
     failed = False
     for n in frames:
         tag = "lander_v%d_frame%d%s" % (2 if cells else 1, n, "_ntsc" if model == "-ntsc" else "")
-        prg, shown, halt = build(tag, n, cells)
+        tag += "_joy" if joy else ""
+        prg, shown, labels = build(tag, n, cells, joy)
+        halt, press = labels["halt"], ""
+        if joy:     # stop before the first frame and hold the joystick through joyinj
+            press = "break %04x\ng 080d\n> %04x %02x\ndel 2\n" % (
+                labels["main_loop"], labels["joyinj"], 0xFF ^ held)
         mon = os.path.join(LT.T.BUILD, tag + ".mon")
         shot = os.path.join(HERE, tag + ".png")
         if os.path.exists(shot):
@@ -106,8 +121,8 @@ def main():
         with open(mon, "w") as f:
             # stop in the halt loop, let about three more video frames pass (3 cycles per
             # pass), so that the screenshot shows the buffer flipped in, then take it
-            f.write('load "%s" 0 0801\nbreak %04x\ng 080d\nignore 1 20000\ng\nscreenshot "%s" 2\nquit\n'
-                    % (prg.replace(os.sep, "/"), halt, shot.replace(os.sep, "/")))
+            f.write('load "%s" 0 0801\nbreak %04x\n%signore 1 20000\ng\nscreenshot "%s" 2\nquit\n'
+                    % (prg.replace(os.sep, "/"), halt, press or "g 080d\n", shot.replace(os.sep, "/")))
         subprocess.run(vice_command() + [model,
                         "-kernal", os.path.join(STUB, "kernal.rom"), "-basic", os.path.join(STUB, "basic.rom"),
                         "-chargen", os.path.join(STUB, "chargen.rom"), "-drive8type", "0", "+sound", "-warp",
@@ -115,7 +130,13 @@ def main():
                         "-limitcycles", str(4000000 + 1400000 * (shown + 2))],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=300)
         assert os.path.exists(shot), "VICE wrote no screenshot"
-        img, cls, _ = L.render(n)
+        if joy:
+            cam = L.camera_start()
+            for _ in range(shown + 1):
+                cam = L.camera_step(cam, held)
+            img, cls, _ = L.render_at(cam["x"], cam["z"], cam["h"])
+        else:
+            img, cls, _ = L.render(n)
         screen = L.cells(cls) if cells else [0 if i >= 1000 - 40 * L.CUTROWS else L.CELL[L.LAND] for i in range(1000)]
         colours = L.colour_image(img, screen)
         want = [[colours[y // 2][x // 2] for x in range(320)] for y in range(200)]

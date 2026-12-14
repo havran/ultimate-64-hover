@@ -43,7 +43,10 @@ def main(tilesx=None, tilesz=None, cy=None, camh=None, fogrows=None, cutrows=Non
                         ("SCR_CX", L.CX), ("SCR_CY", L.CY), ("CAMH", L.CAMH), ("ZNEAR", L.ZNEAR),
                         ("HALFW", L.TILESX // 2 * L.T), ("MAPMASK", L.MASK), ("NCORN", n * (L.TILESZ + 1)),
                         ("HMAP", HMAP_ADDR), ("TMAP", TMAP_ADDR), ("COLOR3", L.COLOR3),
-                        ("CELL_LAND", L.CELL[L.LAND])):
+                        ("CELL_LAND", L.CELL[L.LAND]),
+                        ("CAMX0", L.CAMX0), ("CAMZ0", L.CAMZ0), ("ACCEL", L.ACCEL), ("DRAG", L.DRAG),
+                        ("VMAX", L.VMAX), ("HSTEP", L.HSTEP), ("CAMH_MIN", L.CAMH_MIN),
+                        ("CAMH_MAX", L.CAMH_MAX)):
         out.append("%s = %d" % (name, value))
     assert L.MAPN == 64, "row pointers assume 64 corners per map row"
 

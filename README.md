@@ -25,7 +25,8 @@ commit `10a92b4`.
   is Jastrab. Model data is at `$4400-$5fff`.
 
 - `lander_*.prg` (`lander.asm`, spec `ref/lander.py`): landscape measurement, see
-  "Lander" below; `lander_v2_d_cut5.prg` is the current choice.
+  "Lander" below; `lander_v2_d_cut5.prg` is the current choice,
+  `lander_joy.prg` the same view flown with a joystick.
 
 All show a frames per second counter in the top right corner. **SPACE** toggles
 between flipping in step with the display and free running (tearing, and the
@@ -87,6 +88,7 @@ python run_viewer_test.py       # viewer: all models, ship counts, keys (--quick
 python vice/run_vice.py         # real VIC setup in VICE (--ship, --nosync, --ntsc, --precalc)
 python vice/run_vice.py --viewer --model=3 --count=4 0 40
 python run_lander_test.py       # landscape: pixels, screen RAM, cycles (--profile, --budget, --grid=10x8)
+python run_lander_joy_test.py   # joystick camera: scripted flight (--budget: random places and heights)
 python vice/run_lander_vice.py  # landscape in VICE on Linux, stub ROMs (--cells, frames)
 ```
 
@@ -469,6 +471,41 @@ Turbo Registers"). Tried live: `$8c` (32 MHz) 51, `$8a` (20 MHz) 36 free running
 Elite-II speed index 0-15: 1, 2, 3, 4, 6, 8, 10, 12, 14, 16, 20, 24, 32, 40, 48,
 64 MHz; bit 7 = 1 turns badline timing off ([documentation](https://1541u-documentation.readthedocs.io/en/latest/config/turbo_mode.html)).
 The original U64 has another table and ends at 48 MHz (not tried here).
+
+## Lander: krok 3, joystick camera (`lander_joy.prg`)
+
+`-D JOY=1`: the camera is flown with a joystick in port 2 instead of following the
+fixed path (which stays the default and builds byte for byte the same).
+
+- **Up / down**: forwards / backwards. **Left / right**: sideways. With inertia:
+  +2 per frame while held, -1 per frame when released, at most 48 (tile units / 256
+  per frame). **Fire + up / down**: camera height 110 to 230 (highest hill 85); fire
+  also stops the flight forwards or backwards at once, so the height changes in place.
+  Height may move to the keyboard later.
+- The camera does not turn. It starts with the pad in view; the map wraps around.
+- `joyinj` ($cb) is ANDed into the joystick port, so a 0 bit presses a direction:
+  used by the tests, by the VICE check, and usable through the Ultimate's API
+  (`PUT /v1/machine:writemem?address=00cb&data=fe` holds "up", `ff` releases).
+- Movement is per rendered frame: at 25 frames/s the camera would fly at half speed.
+
+`run_lander_joy_test.py` (py65): a scripted flight of 512 frames through every
+direction, both height limits and the wrap of the map; camera state, corners, bitmap
+and screen RAM exact (cycles average 591 966, worst 751 491). `--budget` measures
+random places and heights. VICE: `python vice/run_lander_vice.py --joy --cells
+--view=d --cut=5`, 0 wrong pixels. Real Ultimate 64-II, `$d031` = `$8f`: 50 frames/s
+synced while flown through the API, 107 free running at the start position. A real
+joystick has not been tried yet.
+
+Worst case by camera height (py65, V2, 120 random places each; load is an estimate,
+PAL, VIC badlines not included):
+
+| height | average | worst | load of the worst at 48x | at 64x |
+|---|---|---|---|---|
+| 110 | 664 505 | 765 020 | 81 % | 61 % |
+| 140 | 666 836 | 751 980 | 80 % | 60 % |
+| 170 | 618 923 | 693 016 | 73 % | 55 % |
+| 200 | 554 981 | 632 932 | 67 % | 50 % |
+| 230 | 488 769 | 564 400 | 60 % | 45 % |
 
 ## Notes
 
