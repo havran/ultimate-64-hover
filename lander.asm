@@ -13,6 +13,8 @@
 ;   JOY=0|1    0: the camera follows the fixed path, 1: joystick in port 2 flies it
 ;              (fire + up/down: height, stops forwards/backwards). A 0 bit written to joyinj presses a
 ;              direction too (tests, or the Ultimate's API)
+;   CRAFT=0|1  the player's craft in sprites with its shadow (craft.asm, gen_craft.py;
+;              needs JOY=1)
 ;   STOPAT=n   freeze after showing frame n (VICE screenshot check)
 ;   SHOWFPS=0|1 counter in the corner (default on, off with TEST)
 ;   FREERUN=1  start without waiting for the display (SPACE toggles)
@@ -29,7 +31,9 @@ TILESZ  = 10
 CELLS   = 0
 CLEAR   = 1
 JOY     = 0
+CRAFT   = 0
         .endweak
+        .cerror CRAFT && !JOY, "the craft needs the joystick camera"
 COLOR   = 1                     ; fill.asm: column range per character row
 
 ; ------------------------------------------------------------ zero page (from $80)
@@ -115,6 +119,9 @@ joyval  = $cc           ; this frame's pressed directions, 1 bits
         lda #$ff
         sta joyinj
 .fi
+.if CRAFT
+        jsr craft_init
+.fi
 
 main_loop
 .if !TEST
@@ -130,6 +137,9 @@ main_loop
 .fi
 .fi
         jsr draw_land
+.if CRAFT
+        jsr craft_draw
+.fi
 .if COUNTER
         jsr fps_draw
 .fi
@@ -196,6 +206,9 @@ CUTCELL = 1000 - CUTROWS * 40   ; first cell of the cut rows
 draw_land
 .if JOY
         jsr camera_move
+.if CRAFT
+        jsr craft_steer
+.fi
         lda camx+1
         sta camtx
         ldy camx
@@ -218,6 +231,9 @@ draw_land
         ldy pathzlo,x
         lda fract,y
         sta fz
+.fi
+.if CRAFT
+        jsr craft_setup
 .fi
         sec                     ; depth of corner row 0
         lda #<ZNEAR
@@ -287,7 +303,9 @@ prow    ldx zk                  ; r = 1/z of this row
         sta ccount
 pcol    ldy mx
         sec
-.if JOY
+.if CRAFT
+        lda c_camh
+.elsif JOY
         lda camhv
 .else
         lda #CAMH
@@ -466,7 +484,15 @@ tnext
         cmp #TILESX
         beq +
         jmp tcoll
-+       dec krow
++
+.if CRAFT
+        lda krow
+        cmp c_srow
+        bne noshadow
+        jsr draw_shadow
+noshadow
+.fi
+        dec krow
         bmi +
         jmp trowl
 +
@@ -842,12 +868,18 @@ dlist   .fill 25, 255           ; cells drawn the last time: first column per
         .fill 25, 0             ; character row, last column; buffer A, then B
         .fill 25, 255
         .fill 25, 0
-scrxlo  .fill NCORN
-scrxhi  .fill NCORN
-scrylo  .fill NCORN
-scryhi  .fill NCORN
+NPOINTS = NCORN + 4 * CRAFT     ; with the craft: the shadow's four corners
+scrxlo  .fill NPOINTS
+scrxhi  .fill NPOINTS
+scrylo  .fill NPOINTS
+scryhi  .fill NPOINTS
 
         .include "lander.inc"
         .cerror GEN_TILESX != TILESX || GEN_TILESZ != TILESZ, "run gen_lander.py with the same grid size"
         .cerror * > $4000, "code and data overlap the screen at $4000"
+.if CRAFT
+        * = $4500               ; above the sprites of buffer A, below its bitmap
+        .include "craft.asm"
+        .cerror * > $6000, "the craft code overlaps the bitmap at $6000"
+.fi
         .include "lander_map.inc"

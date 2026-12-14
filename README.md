@@ -507,6 +507,48 @@ PAL, VIC badlines not included):
 | 200 | 554 981 | 632 932 | 67 % | 50 % |
 | 230 | 488 769 | 564 400 | 60 % | 45 % |
 
+## Lander: krok 4, the craft (`lander_craft.prg`)
+
+`-D JOY=1 -D CRAFT=1` (spec `ref/lander_ship.py`, code `craft.asm`, tables
+`gen_craft.py`). An own design: a hexagonal disc with a dome, two windows in front,
+two small nozzles at the back.
+
+- **Four multicolor sprites** (2 x 2, 24 x 42 sprite pixels), drawn at run time into
+  the back buffer's VIC bank (`$4400` / `$c400`): rotate 24 points, back face test,
+  flat triangles in white, light and dark grey. The landscape keeps all its colours,
+  and the craft has twice the vertical resolution of the bitmap. Nothing is
+  precomputed per pose, so any heading and tilt costs the same memory.
+- The craft stays at one screen position, 55 under the camera; **the camera follows
+  it**. Over high ground the camera rises so that the craft clears it by 12.
+- **The shadow** is a black quad on the ground, in the bitmap, drawn after the tile
+  row of its nearest point, so nearer hills cover it. The sprites are always in front
+  of the landscape.
+- **Steering** (same joystick as step 3): the craft turns towards the flight
+  direction by 8/256 turn per frame and tilts its nose down (up to 16/256) while
+  pushed; released, it keeps the heading and levels out.
+- The code and its tables are at `$4500`-`$4fff`.
+
+`run_craft_test.py` (py65): a scripted flight of 423 frames through all 32 headings,
+both height limits, high ground and the wrap; camera, heading, corners, bitmap,
+screen RAM and all 256 sprite bytes exact. VICE: `python vice/run_lander_vice.py
+--craft --cells --view=d --cut=5`, 0 wrong pixels (sprites included). Real Ultimate
+64-II, `$d031` = `$8f`: 50 frames/s synced, 95 free running at the start position
+(107 without the craft); steered through the API, the sprite bytes read back equal
+to the reference. A real joystick, NTSC and 48 MHz have not been tried.
+
+Cycles (py65, V2, 60 random places per camera height, random heading, tilt 16; load
+is an estimate, PAL, VIC badlines and sprite fetches not included). The craft costs at
+most 16 700 for rotation and shadow points and 48 400 for the sprites, plus the
+shadow's two triangles.
+
+| height | average | worst | load of the worst at 48x | at 64x |
+|---|---|---|---|---|
+| 110 | 738 982 | 834 554 | 88 % | 66 % |
+| 140 | 727 065 | 797 622 | 85 % | 63 % |
+| 170 | 679 300 | 739 427 | 78 % | 59 % |
+| 200 | 611 473 | 691 263 | 73 % | 55 % |
+| 230 | 543 206 | 627 197 | 66 % | 50 % |
+
 ## Notes
 
 - Stage A was rewritten from the description in `CLAUDE.md`; the original sources

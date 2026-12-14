@@ -14,6 +14,7 @@ function Invoke-Step([string]$exe, [string[]]$arguments) {
 
 Invoke-Step python @("gen_data.py")
 Invoke-Step python @("gen_ship.py")
+Invoke-Step python @("gen_craft.py")
 
 $programs = @(
     @{ name = "cube";   source = "main.asm"; defines = @() }
@@ -44,6 +45,8 @@ $landers = @(
     @{ name = "lander_v2_d_cut5"; grid = @("12", "12", "5", "170", "2", "5"); defines = @("-D", "CELLS=1") }
     # the same view flown with the joystick in port 2 (step 3)
     @{ name = "lander_joy";    grid = @("12", "12", "5", "170", "2", "5"); defines = @("-D", "CELLS=1", "-D", "JOY=1") }
+    # step 4: the craft in four sprites, with its shadow on the ground
+    @{ name = "lander_craft";  grid = @("12", "12", "5", "170", "2", "5"); defines = @("-D", "CELLS=1", "-D", "JOY=1", "-D", "CRAFT=1") }
 )
 foreach ($p in $landers) {
     Invoke-Step python (@("gen_lander.py") + $p.grid)

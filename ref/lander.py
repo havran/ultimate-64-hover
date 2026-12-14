@@ -249,7 +249,7 @@ def render(t, orient=False, quads=True):
     return render_at(*path(t), orient=orient, quads=quads)
 
 
-def render_at(camx, camz, camh=None, orient=False, quads=True):
+def render_at(camx, camz, camh=None, orient=False, quads=True, after_row=None):
     """Logical image, class of every pixel (None = not drawn), polygons drawn.
     For a quad, V2 paints the cells after each part (split()), the bitmap is the same.
 
@@ -258,7 +258,7 @@ def render_at(camx, camz, camh=None, orient=False, quads=True):
     sx, sy = corners(camx, camz, camh)
     owner = [None]
     img = [_Row(owner) for _ in range(H)]
-    count = 0
+    count = done = 0
     for ids, level, cls in polygons(camx, camz, quads):
         owner[0] = cls
         for part in split(ids, sy):
@@ -270,6 +270,9 @@ def render_at(camx, camz, camh=None, orient=False, quads=True):
                     pts.reverse()
             S.draw_poly(img, pts, level, bottom=view_bottom())
             count += 1
+        done += 1
+        if after_row and done % TILESX == 0:     # a whole tile row is drawn
+            after_row(TILESZ - done // TILESX, img, owner)
     return [list(r) for r in img], [r.cls for r in img], count
 
 

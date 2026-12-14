@@ -26,6 +26,11 @@ hore/dole dopredu a dozadu, vľavo/vpravo do strán, fire + hore/dole výška.
 Najhoršia snímka je pri nízkej výške (765 k cyklov, odhadom 81 % pri 48 MHz a 61 %
 pri 64 MHz), teda pri 48 MHz na loď ostáva už len asi pätina snímky.
 
+Etapa 2 je hotová (py65, VICE, Ultimate cez API): vlastná loď („chrobák“) kreslená
+za behu do 4 multicolor sprajtov (2 x 2), tieň v bitmape, kamera sleduje loď, loď sa
+natáča do smeru letu a nakláňa. Program `lander_craft.prg`. Sprajty nechávajú krajine
+všetky farby; štyri sprajty ostávajú voľné na strely a nepriateľov (a multiplexer).
+
 ## Kľúčové rozhodnutie: kamera sa neotáča
 
 Kamera ostáva s pevnou orientáciou a iba sleduje loď (posun x, z, prípadne výška).
