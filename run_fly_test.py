@@ -16,6 +16,7 @@ import lander_plume as PL
 import lander_radar as RD
 import lander_ship as SH
 import lander_shots as SS
+import lander_mux as MX
 
 LT, R, T, JT = CT.LT, CT.R, CT.T, CT.JT
 UP, DOWN, LEFT, RIGHT, FIRE = CT.UP, CT.DOWN, CT.LEFT, CT.RIGHT, CT.FIRE
@@ -25,7 +26,7 @@ FIELDS = (("x", None), ("z", None), ("alt", "f_alt"), ("vx", "f_vx"), ("vz", "f_
 
 
 HIDDEN = [0, 0]     # frames in which the craft / the exhaust was partly hidden (per process)
-SHOTV = [0, 0]      # shots seen / alive but out of view, summed over the frames (per process)
+SHOTV = [0, 0, 0]   # shots seen / alive but out of view / seen and cut by the land in front, summed over the frames (per process)
 SHOT = SS.JOY_SHOT
 
 
@@ -108,6 +109,17 @@ def check(m, s, n):
         if got != (e and (e.x, e.y)):
             raise AssertionError("frame %d: shot %d is seen at %s, want %s (%s)" % (n, i, got, e and (e.x, e.y), shot))
         SHOTV[0 if e else 1] += bool(shot[5])
+        if e:                                           # its tile row, its pixel and its block cut by the land in front
+            v = SS.view(shot, s["x"] >> 8, s["z"] >> 8, camh)
+            if (mem[lb["sv_sxa"] + i], mem[lb["sv_sy"] + i], mem[lb["sv_rowa"] + i]) != v:
+                raise AssertionError("frame %d: shot %d is at pixel/row %s, want %s" % (
+                    n, i, (mem[lb["sv_sxa"] + i], mem[lb["sv_sy"] + i], mem[lb["sv_rowa"] + i]), v))
+            block = ((mem[T.BACKHI] & 0x80) | 0x40) << 8 | (SS.SHOT_PTR + i) * 64
+            want_b = SS.shape_block(MX.SHAPES[SS.SHOT_PTR - MX.PTR0], SH.shot_cover[i])
+            if bytes(mem[block:block + 64]) != want_b:
+                raise AssertionError("frame %d: shot %d: block %s, want %s (cover %s)" % (
+                    n, i, bytes(mem[block:block + 64]).hex(), want_b.hex(), SH.shot_cover[i]))
+            SHOTV[2] += any(any(row) for row in SH.shot_cover[i])
     pbits, pscreen = PN.panel(s)
     want = bytes(R.to_bitmap(img))
     assert len(want) == 8000 and not any(want[6400:]), "the landscape must leave the panel rows alone"
@@ -452,6 +464,22 @@ def seg_shots(f):
     f.steps = 1
 
 
+def seg_shotcut(f):
+    """Shots among the hills: four shots at random places in front of the craft, over hilly and flat
+    ground, high and low; whatever is drawn nearer than a shot cuts its block."""
+    import random
+    rnd = random.Random(11)
+    f.run(0, 3)
+    for n in range(160):
+        x, z = high_or_low(lambda g: g >= 30) if n % 3 else (rnd.randrange(65536), rnd.randrange(65536))
+        f.place(x=x << 8, z=z << 8, alt=(SH.ground(x, z, 0, SH.SHIPZ) + F.GEAR + rnd.randrange(8, 60)) * 256,
+                mode=F.FLYING, timer=0, vx=0, vz=0, vy=0, yaw=rnd.randrange(256), tilt=0, cool=40,
+                shots=tuple(((((x << 8) + rnd.randrange(-9 * 256, 9 * 256)) >> 8) & 0xFFFF,
+                             ((z << 8) // 256 + 3 * 256 + rnd.randrange(0, 12 * 256)) & 0xFFFF,
+                             rnd.randrange(0, 90) * 256 + rnd.randrange(256), 0, 0, 30) for _ in range(4)))
+        f.run(0, 1)
+
+
 def high_or_low(want):
     import random
     rnd = random.Random(3)
@@ -485,7 +513,13 @@ def self_cases():
             ("shot pause", "ss_fire", 81, 8, 4),
             ("shot height", "ss_fire", 45, 8, 4),
             ("shot centre", "sv_go", 109, 80, 81),
-            ("shot depth", "shots_view", 60, 128, 127))
+            ("shot depth", "shots_view", 76, 128, 127),
+            ("shot row", "sv_rr", 5, 0x4A, 0xEA),
+            ("shot row hook", "shots_row", 20, 1, 0),
+            ("shot cover rows", "skm_one", 4, 2, 3),
+            ("shot cover columns", "skm_first", 1, 8, 12),
+            ("shot cover rest", "skm_rest", 1, 7, 3),
+            ("shot cut line", "skc_nib", 3, 2, 1))
 
 
 def self_case(i):
@@ -502,6 +536,8 @@ def self_case(i):
             tick_flights(Flight(m))
         elif what.startswith("cover"):
             hide_scenes(Flight(m))
+        elif what.startswith("shot cut") or what.startswith("shot cover"):
+            seg_shotcut(Flight(m))
         elif what.startswith("shot"):
             seg_shots(Flight(m))
         else:
@@ -514,7 +550,7 @@ def self_case(i):
 def segments():
     jobs = {"ground": seg_ground, "fuel": seg_fuel, "ceiling": seg_ceiling, "air": seg_air,
             "touch": seg_touch, "terrain": seg_terrain, "ticks": tick_flights, "hide": hide_scenes,
-            "shots": seg_shots}
+            "shots": seg_shots, "shotcut": seg_shotcut}
     if OB.ENABLED:
         for k in OB.ALL:
             jobs["hits%d" % k] = lambda f, k=k: object_hits(f, [k])
@@ -540,7 +576,7 @@ def main():
     workers = int(next((a[2:] for a in sys.argv[1:] if a.startswith("-j")), os.cpu_count() or 1))
     JT.setup()
     build("fly_test")                       # compile once; the workers only load it
-    first = ("ground", "ceiling", "fuel", "ticks", "hide", "shots")      # the longest pieces first
+    first = ("ground", "ceiling", "fuel", "ticks", "hide", "shots", "shotcut")      # the longest pieces first
     names = sorted(segments(), key=lambda n: n not in first) + ["self%d" % i for i in range(len(self_cases()))]
     if workers > 1:
         with concurrent.futures.ProcessPoolExecutor(workers) as pool:
@@ -561,8 +597,10 @@ def main():
     hidden_plume = sum(r["hidden_plume"] for r in flights)
     seen_shots = sum(r["shotv"][0] for r in flights)
     out_shots = sum(r["shotv"][1] for r in flights)
-    assert seen_shots >= 100 and out_shots >= 20, \
-        "shots seen %d times, out of view %d times: the test does not cover them" % (seen_shots, out_shots)
+    cut_shots = sum(r["shotv"][2] for r in flights)
+    assert seen_shots >= 100 and out_shots >= 20 and cut_shots >= 20, \
+        "shots seen %d times, out of view %d times, cut %d times: the test does not cover them" % (
+            seen_shots, out_shots, cut_shots)
     assert hidden >= 10 and hidden_plume >= 5, \
         "hidden in only %d frames, the exhaust in %d: the test does not cover the cover" % (hidden, hidden_plume)
     landings = sum(new == F.LANDED and old == F.FLYING for _, old, new in events)
@@ -584,7 +622,8 @@ def main():
     assert len(pad_marks) >= 7 and ("in", "in") in pad_marks, "radar not covered: %s" % sorted(pad_marks)
     print("radar: the pad was seen %d ways (inside, or on an edge/corner): %s"
           % (len(pad_marks), ", ".join("%s/%s" % m for m in sorted(pad_marks))))
-    print("shots: %d in view, %d alive but out of view (shot-frames)" % (seen_shots, out_shots))
+    print("shots: %d in view (%d of them cut by the land in front), %d alive but out of view (shot-frames)"
+          % (seen_shots, cut_shots, out_shots))
     print("craft hidden behind something nearer (part of the sprite cut away) in %d frames, "
           "the exhaust in %d" % (hidden, hidden_plume))
     LT.report(cycles)

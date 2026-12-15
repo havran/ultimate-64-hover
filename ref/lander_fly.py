@@ -201,5 +201,6 @@ def view(s):
 def render(s):
     """Logical image, class of every pixel, camera height, below: landscape and shadow."""
     camh, below = view(s)
-    img, cls = SH.render_world(cam_x(s), cam_z(s), camh, s["yaw"], s["tilt"], below=below)
+    img, cls = SH.render_world(cam_x(s), cam_z(s), camh, s["yaw"], s["tilt"], below=below,
+                               shots=SS.views(s, camh))
     return img, cls, camh, below

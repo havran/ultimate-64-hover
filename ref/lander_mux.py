@@ -100,7 +100,7 @@ def registers(prime):
 # Sprite blocks 24 .. 28 of both VIC banks ($0600 + 64 * k in the bank), multicolour: 21 rows of 12
 # cells, a cell is 0 (transparent), 1 ($d025), 2 (the sprite's own colour) or 3 ($d026).
 PTR0 = 24
-NSHAPES = 6
+NSHAPES = 9                     # 0 .. 4 test shapes, 5 .. 8 the shot (one block for each of 4 shots)
 
 
 def _shapes():
@@ -112,7 +112,7 @@ def _shapes():
     empty = rows(lambda r, c: 0)
     shot = rows(lambda r, c: 0 if r > 5 else (1 if r in (0, 5) and c in (5, 6) or 1 <= r <= 4 and c in (4, 7)
                                               else 2 if 1 <= r <= 4 and c in (5, 6) else 0))
-    return [box, bar, dot, stripes, empty, shot]
+    return [box, bar, dot, stripes, empty, shot, shot, shot, shot]
 
 
 SHAPES = _shapes()

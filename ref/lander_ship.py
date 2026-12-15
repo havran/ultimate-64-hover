@@ -175,9 +175,10 @@ OBJECTS = OB.ENABLED                                        # stage 5, as -D OBJ
 
 
 cover = None                    # see render_world()
+shot_cover = {}                 # see render_world()
 
 
-def render_world(camx, camz, camh, yaw, tilt, objects=None, below=None):
+def render_world(camx, camz, camh, yaw, tilt, objects=None, below=None, shots=()):
     """Logical image and class of every pixel: landscape, objects and the craft's shadow.
 
     With below (how far the craft is under the camera) the module variable `cover` is set:
@@ -185,9 +186,11 @@ def render_world(camx, camz, camh, yaw, tilt, objects=None, below=None):
     (row r0 + i, column CCOL0 + x), r0 = (sprite_y(below) - 50) >> 1, i.e. over the part of the
     screen the craft's canvas is on. "Nearer" = drawn after the tile row of the shadow. The
     sprite is cut away there (sprite_canvas(..., cover))."""
-    global cover
+    global cover, shot_cover
     pts, row = shadow(camx, camz, camh, matrix(yaw, tilt))
     cover = None
+    shot_cover = {slot: [[False] * 4 for _ in range(4)] for slot, _, _, _ in shots}
+    craft_on, active = [False], []
     if below is not None:
         top = sprite_y(below) - 50              # may be negative: the canvas starts above the bitmap
         r0 = top >> 1
@@ -198,6 +201,21 @@ def render_world(camx, camz, camh, yaw, tilt, objects=None, below=None):
                 for x in range(max(left, CCOL0), min(right, CCOL0 + SPRW)):
                     cover[y - r0][x - CCOL0] = True
 
+    def span(y, left, right):
+        if craft_on[0]:
+            collect(y, left, right)
+        for slot, sx, sy in active:             # the 4 x 4 pixels a shot sits on (sx - 2 .. sx + 1, sy - 2 .. sy + 1)
+            if 0 <= y - sy + 2 < 4:
+                for x in range(max(left, sx - 2), min(right, sx + 2)):
+                    shot_cover[slot][y - sy + 2][x - sx + 2] = True
+
+    def after_row(k, img, owner):
+        draw_shadow(k, img, owner)
+        for slot, sx, sy, srow in shots:        # everything drawn from now on is nearer than the shot
+            if srow == k:                       # (the shadow of this row is not: the 6502 starts after it)
+                active.append((slot, sx, sy))
+                S.on_span = span
+
     def draw_shadow(k, img, owner):
         if k != row:
             return
@@ -207,14 +225,15 @@ def render_world(camx, camz, camh, yaw, tilt, objects=None, below=None):
         for r, cls in zip(img, keep):                   # black pixels keep the cell colours
             r.cls[:] = cls
         if below is not None:
-            S.on_span = collect                         # everything drawn from now on is nearer
+            craft_on[0] = True                          # everything drawn from now on is nearer
+            S.on_span = span
 
     hook = None
     if OBJECTS if objects is None else objects:
         sx, sy = L.corners(camx, camz, camh)
         hook = OB.after_tile(camx, camz, sx, sy)
     try:
-        img, cls, _ = L.render_at(camx, camz, camh, after_row=draw_shadow, after_tile=hook)
+        img, cls, _ = L.render_at(camx, camz, camh, after_row=after_row, after_tile=hook)
     finally:
         S.on_span = None
     return img, cls
@@ -360,11 +379,14 @@ def screen_image(img, screen, yaw, tilt, below=BELOW, plume=None, cover=None, po
         paint(out)
     if pool is not None:                        # the multiplexer (lander_mux): every sprite by its hardware number
         import lander_mux as MX
+        import lander_shots as SS
         canvas_c = sprite_canvas(yaw, tilt, below, cover)
         sprites = []
         for e, hw in MX.schedule(MX.craft_entries(sprite_y(below)) + pool)[2]:
             if e.hw is None:
                 rows, colours = MX.shape(e.ptr), {1: SPRITE_COLOURS[1], 2: e.col, 3: SPRITE_COLOURS[3]}
+                if e.ptr - SS.SHOT_PTR in shot_cover:
+                    rows = SS.cut_shape(rows, shot_cover[e.ptr - SS.SHOT_PTR])
             else:                               # the craft (blocks 16 .. 19) or the exhaust (20 .. 23): a quarter of its canvas
                 canvas, colours = (canvas_c, SPRITE_COLOURS) if e.ptr < 20 else (plume[0], plume[2])
                 k = e.ptr & 3

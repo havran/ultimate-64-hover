@@ -168,6 +168,7 @@ main_loop
 .fi
 .if FLY
         jsr plume_draw
+        jsr shots_cut           ; the shots' blocks of the back buffer, cut where the land is nearer
         jsr panel_draw
 .fi
 .if COUNTER
@@ -568,6 +569,9 @@ tnext
 .fi
 noshadow
 .fi
+.if FLY
+        jsr shots_row           ; the shots in this tile row: what is drawn from now on hides them
+.fi
         dec krow
         bmi +
         jmp trowl
@@ -575,6 +579,10 @@ noshadow
 .if OCCLUDE
         lda #0
         sta mk_on
+.fi
+.if FLY
+        lda #0
+        sta sk_on
 .fi
         ; remember the drawn cells for clearing this buffer next time
         jsr set_dbase
@@ -963,12 +971,14 @@ scryhi  .fill NPOINTS
         .cerror * > $4000, "code and data overlap the screen at $4000"
 .if FLY
         .include "radar.asm"            ; low in memory, not in the VIC bank: that is full
+        .include "panel.inc"            ; the panel's font and labels
+        .include "shots_data.asm"       ; the variables of the shots
         .cerror * > $4000, "the radar code runs into the VIC bank"
 .fi
 .if CRAFT
         * = $4600               ; above the sprites of buffer A, below its bitmap
 .if FLY
-        .include "mux_shapes.inc"       ; sprite blocks 24 .. 28 (the same in buffer B at $c600)
+        .include "mux_shapes.inc"       ; sprite blocks 24 .. 32 (the same in buffer B at $c600)
 .fi
         .include "craft.asm"
 .if FLY
@@ -985,13 +995,11 @@ scryhi  .fill NPOINTS
         * = $c600               ; bank 3 between the sprites and the I/O area
         .include "mux_shapes.inc"
         .include "mux.asm"
-.if FLY
-        .include "shots.asm"
-.fi
         .cerror * > $d000, "the multiplexer runs into the I/O area"
+        * = $b400               ; bank 2: the VIC does not see it, so the code that needs no sprite blocks lives here
 .if BOOT
-        * = $b400
-        .include "boot.asm"             ; start screen, runs once and is not needed again
-        .cerror * > $c000, "boot.asm runs into buffer B"
+        .include "boot.asm"             ; start screen, runs once
 .fi
+        .include "shots.asm"
+        .cerror * > $c000, "boot and shots run into buffer B"
 .fi

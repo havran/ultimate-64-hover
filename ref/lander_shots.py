@@ -8,8 +8,11 @@ It flies on a straight line along the craft's nose (x and z of the rotation's th
 at the height of the craft minus SHOT_DROP and dies when its time is up or the ground is as high as it.
 
 The picture of a shot is a sprite from the multiplexer's pool (lander_mux): the point is projected
-as the craft is (camera position, camera height, 1/z), and the shape is put on it. A shot is not
-hidden by hills or objects nearer than it, and objects do not stop it (yet).
+as the craft is (camera position, camera height, 1/z), and the shape is put on it. Each shot slot has
+its own block (SHOT_PTR + slot) because the shape is cut where something nearer was drawn over the
+4 x 4 pixels it sits on: the tile row of the shot is where the camera looks at it (view()), whatever
+is drawn after that row hides it (lander_ship.render_world collects the cover, cut_shape() applies
+it). Objects do not stop a shot (yet).
 """
 import lander as L
 import lander_mux as MX
@@ -70,8 +73,9 @@ def step(s, joy):
     s["shots"], s["cool"] = tuple(shots), cool
 
 
-def entry(shot, camx, camz, camh):
-    """The multiplexer entry of a shot as seen from the camera (camx, camz in tiles 8.8), or None."""
+def view(shot, camx, camz, camh):
+    """(x, y, row) of a shot as seen from the camera (camx, camz in tiles 8.8): its pixel on the 160 x 80
+    picture and the tile row it is in (0 = nearest, as the after_row hook counts), or None."""
     x, z, alt, _, _, life = shot
     if not life:
         return None
@@ -87,9 +91,37 @@ def entry(shot, camx, camz, camh):
     sy = L.CY + ((dh * r) >> 8)
     if not (0 <= sx < 160 and 0 <= sy < 80):
         return None
-    return MX.Entry(24 + 2 * (sx - CELLX), 50 + 2 * sy - CELLY, SHOT_PTR, SHOT_COL)
+    return sx, sy, (relz + ((camz & 255) >> 3)) >> 5
+
+
+def entry(shot, camx, camz, camh, slot=0):
+    """The multiplexer entry of a shot as seen from the camera, or None."""
+    v = view(shot, camx, camz, camh)
+    return v and MX.Entry(24 + 2 * (v[0] - CELLX), 50 + 2 * v[1] - CELLY, SHOT_PTR + slot, SHOT_COL)
 
 
 def entries(s, camh):
     """The entries of the picture of state s, in the order of the shots."""
-    return [e for e in (entry(sh, s["x"] >> 8, s["z"] >> 8, camh) for sh in s["shots"]) if e]
+    return [e for e in (entry(sh, s["x"] >> 8, s["z"] >> 8, camh, i) for i, sh in enumerate(s["shots"])) if e]
+
+
+def views(s, camh):
+    """(slot, x, y, row) of the shots in view."""
+    return [(i,) + v for i, v in ((i, view(sh, s["x"] >> 8, s["z"] >> 8, camh)) for i, sh in enumerate(s["shots"])) if v]
+
+
+def cut_shape(rows, cover):
+    """The shape (21 rows of 12 cells) without the cells that sit on a covered pixel. The shape is on
+    4 x 4 pixels, columns x - 2 .. x + 1, rows y - 2 .. y + 1: cover[row][column] of that window; cell
+    column 4 + j is window column j, shape line r is window row (r + 1) >> 1."""
+    return [[0 if r < 6 and 4 <= c < 8 and cover[(r + 1) >> 1][c - 4] else v for c, v in enumerate(row)]
+            for r, row in enumerate(rows)]
+
+
+def shape_block(rows, cover):
+    """The 64 bytes of the shape cut by cover."""
+    out = bytearray(64)
+    for r, row in enumerate(cut_shape(rows, cover)):
+        for c, v in enumerate(row):
+            out[3 * r + c // 4] |= v << (6 - 2 * (c % 4))
+    return bytes(out)

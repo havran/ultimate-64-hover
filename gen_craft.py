@@ -122,11 +122,13 @@ def main():
     out.append(bytes_block("p_pix", [v << (6 - 2 * pm) for v in range(4) for pm in range(4)]))
     out.append(bytes_block("p_msk", [~(3 << (6 - 2 * pm)) & 255 for pm in range(4)]))
     assert PL.JX == (0, 1, -1, 0)
-    out.append(bytes_block("p_font", P.glyph_table()))
+    panel = [bytes_block("p_font", P.glyph_table())]       # low in memory, with the radar: the VIC bank is full
     labels = P.static_labels()
-    out.append(bytes_block("p_lcell", [c & 255 for c, _ in labels]))
-    out.append(bytes_block("p_lcellhi", [c >> 8 for c, _ in labels]))
-    out.append(bytes_block("p_lglyph", [g for _, g in labels]))
+    panel.append(bytes_block("p_lcell", [c & 255 for c, _ in labels]))
+    panel.append(bytes_block("p_lcellhi", [c >> 8 for c, _ in labels]))
+    panel.append(bytes_block("p_lglyph", [g for _, g in labels]))
+    with open(os.path.join(ROOT, "panel.inc"), "w", newline="\n") as f:
+        f.write("\n".join(panel) + "\n")
     with open(os.path.join(ROOT, "craft.inc"), "w", newline="\n") as f:
         f.write("\n".join(out) + "\n")
     with open(os.path.join(ROOT, "mux_shapes.inc"), "w", newline="\n") as f:    # sprite blocks 24 .. 28

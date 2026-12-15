@@ -795,9 +795,11 @@ craft's picture later.
   hardware number. Tests: `run_mux_test.py` 319 cases (3 new: a sprite every 5 lines through the
   craft) and 5 broken bytes all detected; full `run_fly_test.py` OK (3083 frames exact); VICE
   `--fly` and `--fly --mux --shots`, frames 1, 40, 90: 0 wrong pixels. Ultimate (measured, six
-  positions): 62.2 / 62.4 / 61.7 worst, 65.5 median, 75.0 cheapest (a second run 62.4 / 62.1 / 61.6,
-  66.1, 74.9), against 63.3 / 63.5 / 63.5, 67.8, 76.5 before: the two extra events and the second
-  pin cost 1.5 to 3 %. A limit found by VICE (1 MHz): two events in one line with a picture only
+  positions, the program started afresh with `run_ultimate.ps1 -SkipBoot` before each run): this
+  version 63.3 / 63.4 / 63.6 worst, 67.7 median, 76.4 cheapest, the version before 63.3 / 63.5 / 63.5,
+  67.8, 76.5: no difference I can measure. (A first measurement of this version, 62.2 / 62.4 / 61.7,
+  65.5, 75.0, was made on a program that had been running for a long time and its state differed; I
+  wrongly took it for a cost of the change. Reload the program before every measurement.) A limit found by VICE (1 MHz): two events in one line with a picture only
   2 lines later (a sprite at y = free + 3 next to another at the same line) is not finished in time;
   a first version of the test scene had this and 192 pixels were wrong, with 12 lines of slack they are
   right. The reference does not model it, so keep a few lines between pool pictures that start together.
@@ -848,8 +850,42 @@ port 2 is the hover engine). Spec `ref/lander_shots.py`, code `shots.asm` (bank 
 - Ultimate (measured, nobody pressed the button): the same six positions as before, 63.3 / 63.5 /
   63.5 frames/s worst, 67.8 median, 76.5 cheapest, so idle shots cost nothing measurable. The cost
   with shots in the air is not measured.
-- Not done: shots are not hidden by hills or objects nearer than they are, and objects do not stop
-  them.
+- Not done: objects do not stop shots.
+
+### Shots behind hills and objects
+
+- A shot is hidden by what is drawn nearer than it, as the craft is, but each shot has its own tile
+  row. `lander_shots.view()` gives the pixel (x, y) and the tile row `(relz + (camz & 255) >> 3) >> 5`
+  (0 = nearest, the number the tile loop counts down). `lander_ship.render_world(shots=...)` starts
+  collecting the cover of each shot after the row it is in (and after the craft's shadow of that row):
+  the 4 x 4 pixels the shot sits on (columns x - 2 .. x + 1, rows y - 2 .. y + 1), one bit each. The shape
+  is cut (`cut_shape`): a cell of the shot's lines 0 to 5 (4 cells wide, window row `(line + 1) >> 1`)
+  goes where its pixel is covered. Each of the 4 shots has its own block (ptr 29 .. 32) for this.
+- 6502 (`shots.asm`): `shots_view` also keeps the pixel and the row of each shot in view;
+  `shots_row` (from the tile loop, after each row) switches on a shot whose row has come;
+  `shots_mark` (from `poly16.asm`, after each polygon filled) ORs what the polygon covers of the 4 x 4
+  pixels into a nibble a row (`sk_cov`, the same layout as the craft's `cover`, so the craft's `ckeep`
+  table cuts it); `shots_cut` (after `plume_draw`) writes byte 1 of the 6 lines of each shot's block
+  in the back buffer (the shape is only 4 cells wide, so that is the whole of it). With no shot in
+  view the cost is `lda sk_on` after each polygon and the check per tile row.
+- Memory: the 4 blocks are 3 more shapes in each of the two banks (+192 bytes each). To make room
+  the panel font moved to low memory (`panel.inc`, generated), the shots' variables as well
+  (`shots_data.asm`), and `shots.asm` itself to `$bba0` (after the boot code, in bank 2, where the VIC
+  does not look).
+- Tests (**py65**): the state check now compares the tile row, the pixel and the whole 64 bytes of the
+  block of every shot in view with the reference, in the existing pieces and in a new one (`shotcut`:
+  four shots placed at random in front of the craft over hills, 160 pictures, 363 shots in view, 80 of
+  them cut). Six more deliberately broken bytes (the tile row, the switch-on, the window rows, the
+  columns, the rest mask and the line to window row table) are all detected; the first version of
+  the test did not see a wrong window row until the random piece was added. A bug found: the
+  reference started a shot's cover before the craft's shadow of the same row was drawn, the 6502 after.
+  The reference now does it the way the 6502 does (it makes no visible difference).
+- VICE (`--fly --shots`, frames 1, 2, 8: the shot loses 6, 2 and 6 cells to hills): 0 wrong pixels.
+- Ultimate (measured, program started afresh before each run, nobody fired): 63.4 / 62.8 / 63.0 and
+  63.2 / 63.4 / 63.4 worst (two runs), 67.9 and 67.5 median, 76.8 and 76.2 cheapest, so nothing
+  measurable in idle. The cost with shots in the air is not measured on the machine; py65 at 1 MHz:
+  the worst frame of the full run is 1 036 985 cycles (1 027 221 before the cut, but the flights differ too, so this is not
+  a clean comparison). Full run OK: 3246 frames exact in 15 pieces, 2039 shot-frames in view, 147 of them cut by the land.
 
 ## Experiment: one sprite twice in a line? (`vice/xsplit.asm`, `vice/run_xsplit.py`)
 

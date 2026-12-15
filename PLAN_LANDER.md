@@ -53,10 +53,11 @@ pristátie). Loď sa skrýva za bližšími objektmi (softvérová maska: sprajt
 všade, kde sa po tieni lode nakreslilo niečo bližšie; `cover` v `craft.asm`), stojí to asi 0,6 %
 snímky (Ultimate, meraný); maskuje sa aj výfuk. Sprite multiplexer (`mux.asm`, `ref/lander_mux.py`)
 dáva strelám a nepriateľom sprajty, ktoré sú práve voľné (loď a výfuk majú pevné, spolu 6 sprajtov
-reťazených po dva obrazy, takže 2 sprajty sú vždy voľné); stojí asi 2 až 4 % snímky (Ultimate, meraný),
+reťazených po dva obrazy, takže 2 sprajty sú vždy voľné); stojí asi 0,6 % snímky (Ultimate, meraný),
 VICE ho overil na 15 sprajtoch. Strely (`ref/lander_shots.py`, `shots.asm`): RETURN alebo fire
-joysticku v porte 1, 4 strely, zánik časom alebo zemou; py65 aj VICE sedí. Zostáva: lacnejšie kreslenie,
-nepriatelia, zakrytie striel kopcami.
+joysticku v porte 1, 4 strely, zánik časom alebo zemou; kopce a objekty bližšie než strela ju
+zakrývajú (každá strela má vlastný blok sprajtu, ktorý sa po vykreslení krajiny orezáva); py65 aj VICE
+sedí. Zostáva: lacnejšie kreslenie, nepriatelia.
 
 ## Kľúčové rozhodnutie: kamera sa neotáča
 

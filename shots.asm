@@ -5,6 +5,9 @@
 ; shots_step    in fly_step, after the engine: move, count down, fire
 ; shots_view    after the camera height is known (fview): where each shot is on the screen
 ; shots_game    from mx_game, after the flip: one multiplexer entry for each shot in view
+; shots_row     in draw_land, after each tile row: the shots in that row start to be covered
+; shots_mark    from fill, for each polygon drawn after that: what it covers of the 4 x 4 pixels
+; shots_cut     after the drawing: the back buffer's block of each shot in view, cut by the cover
 ;
 ; A shot is a world point: x, z in tiles 8.8 (as camx, camz), alt in world units 8.8,
 ; v in tiles / 256 per tick, life = ticks left (0 = free).
@@ -17,27 +20,29 @@ shots_clear
         dex
         bpl -
         sta f_cool
+        sta sk_n
+        sta sk_on
         rts
 
 ; the button: RETURN, the fire button of a joystick in port 1, or (the test harness) joyinj bit 5
 shot_key
         lda joyinj
         and #$20
-        beq sk_on
+        beq skey_on
 .if !TEST
         lda #$fe                ; RETURN: row 0, column 1
         sta $dc00
         lda $dc01
         and #$02
-        beq sk_on
+        beq skey_on
         lda #$ff                ; no row selected: port B bit 4 is the fire button of port 1
         sta $dc00
         lda $dc01
         and #$10
-        beq sk_on
+        beq skey_on
 .fi
         rts
-sk_on   lda joyval
+skey_on   lda joyval
         ora #$20
         sta joyval
         rts
@@ -158,6 +163,13 @@ shot_ground
 ; relx, relz = the world distance from the camera >> 3 (world units); r = 1/z at depth ZNEAR +
 ; relz; x = CX + relx * r >> 8; y = CY + (camera height - alt) * r >> 8 (as the craft is projected)
 shots_view
+        lda #0
+        sta sk_n
+        sta sk_on
+        ldx #S_NSHOT * 5 - 1
+-       sta sk_act,x            ; sk_act and sk_cov follow each other: 4 + 16 bytes
+        dex
+        bpl -
         ldx #S_NSHOT - 1
 sv_lp   lda #0
         sta sv_on,x
@@ -195,6 +207,27 @@ sv_r0   lda recipz0,y
         jmp sv_rr
 sv_r1   lda recipz1,y
 sv_rr   sta sv_r
+        lda camz                ; tile row = (relz + (camz & 255) >> 3) >> 5, 0 = the nearest
+        lsr a
+        lsr a
+        lsr a
+        clc
+        adc sv_t
+        sta sv_rl
+        lda sv_zh
+        adc #0
+        asl a
+        asl a
+        asl a
+        sta sv_rh
+        lda sv_rl
+        lsr a
+        lsr a
+        lsr a
+        lsr a
+        lsr a
+        ora sv_rh
+        sta sv_row
         jmp sv_go
 sv_nx   jmp sv_next
 sv_go
@@ -274,6 +307,13 @@ sv_x    sta sv_sx
 .fi
         cmp #80
         bcs sv_next
+        sta sv_sy,x
+        lda sv_sx
+        sta sv_sxa,x
+        lda sv_row
+        sta sv_rowa,x
+        inc sk_n
+        lda sv_sy,x
         asl a                   ; sprite y = 2 * y + 50 - CELLY
         clc
         adc #S_YOFF
@@ -297,6 +337,158 @@ sv_next dex
         jmp sv_lp
 +       rts
 
+; after tile row krow of the picture: the shots in that row start to be covered
+shots_row
+        lda sk_n
+        beq skr_out
+        ldx #S_NSHOT - 1
+skr_lp   lda sv_on,x
+        beq skr_nx
+        lda sv_rowa,x
+        cmp krow
+        bne skr_nx
+        lda #1
+        sta sk_act,x
+        sta sk_on
+skr_nx   dex
+        bpl skr_lp
+skr_out  rts
+
+; A polygon was filled: rows ymin .. ymax - 1, pixels left[y] .. right[y] - 1. For each shot that is
+; covering: its 4 x 4 pixels are columns sx - 2 .. sx + 1 of rows sy - 2 .. sy + 1, a nibble a row
+; (the first column in bit 3), sk_cov[4 * shot + row]
+shots_mark
+        ldx #S_NSHOT - 1
+skm_lp   lda sk_act,x
+        beq skm_nx
+        jsr skm_one
+skm_nx   dex
+        bpl skm_lp
+        rts
+
+; shot X: the window rows hi = ymax + 2 - sy (exclusive) and lo = ymin + 2 - sy, clamped to 0 .. 4
+skm_one lda ymax
+        clc
+        adc #2
+        sec
+        sbc sv_sy,x
+        bcc skm_r1
+        bne +
+skm_r1  rts
++       cmp #5
+        bcc +
+        lda #4
++       sta skm_hi
+        lda ymin
+        clc
+        adc #2
+        sec
+        sbc sv_sy,x
+        bcs +
+        lda #0
++       cmp skm_hi
+        bcc +
+        rts
++       sta skm_w
+skm_row lda sv_sy,x             ; the bitmap row y = sy - 2 + w
+        clc
+        adc skm_w
+        sec
+        sbc #2
+        tay
+        lda left,y              ; the first window column covered: left + 2 - sx
+        clc
+        adc #2
+        sec
+        sbc sv_sxa,x
+        bcs +
+        lda #0
++       cmp #4
+        bcs skm_rn
+        sta skm_a
+        lda right,y             ; the column after the last: right + 2 - sx
+        clc
+        adc #2
+        sec
+        sbc sv_sxa,x
+        bcc skm_rn
+        cmp #5
+        bcc +
+        lda #4
++       tay
+        lda skm_first,y
+        ldy skm_a
+        and skm_rest,y          ; the first b pixels, but not the first a
+        beq skm_rn
+        sta skm_m
+        txa
+        asl a
+        asl a
+        clc
+        adc skm_w
+        stx skm_x
+        tax
+        lda skm_m
+        ora sk_cov,x
+        sta sk_cov,x
+        ldx skm_x
+skm_rn  inc skm_w
+        lda skm_w
+        cmp skm_hi
+        bcc skm_row
+skm_ret rts
+
+; the blocks of the shots in view in the back buffer: the shape (6 lines, byte 1 of each) cut by the cover
+shots_cut
+        lda sk_n
+        beq skc_out
+        lda backhi
+        and #$80
+        ora #$40
+        sta skc_bank
+        ldx #S_NSHOT - 1
+skc_lp   lda sv_on,x
+        beq skc_nx
+        lda skc_lo,x
+        sta skc_st + 1
+        lda skc_hi,x
+        ora skc_bank
+        sta skc_st + 2
+        txa
+        asl a
+        asl a
+        sta skc_b
+        stx skc_x
+        ldy #5
+skc_r    lda skc_nib,y
+        clc
+        adc skc_b
+        tax
+        lda sk_cov,x
+        tax
+        lda ckeep,x
+        and skc_base,y
+        ldx skc_off,y
+skc_st   sta $ff00,x
+        dey
+        bpl skc_r
+        ldx skc_x
+skc_nx   dex
+        bpl skc_lp
+skc_out  rts
+
+skm_first .byte 0, 8, 12, 14, 15         ; the first n columns of a window row (the first in bit 3)
+skm_rest  .byte 15, 7, 3, 1              ; all but the first n
+skc_lo    .for i = 0, i < S_NSHOT, i += 1
+         .byte <((S_PTR + i) * 64)
+         .next
+skc_hi    .for i = 0, i < S_NSHOT, i += 1
+         .byte >((S_PTR + i) * 64)
+         .next
+skc_nib   .byte 0, 1, 1, 2, 2, 3         ; shape line -> window row
+skc_off   .byte 1, 4, 7, 10, 13, 16      ; byte 1 of the line
+skc_base  .byte $14, $69, $69, $69, $69, $14     ; cells 4 .. 7 of the shot's lines 0 .. 5 (S_PTR's shape)
+
 .if !TEST
 ; the entries of the shots in view
 shots_game
@@ -311,7 +503,9 @@ sg_lp   lda sv_on,y
         sta vs_xhi,x
         lda sv_y,y
         sta vs_y,x
-        lda #S_PTR
+        tya
+        clc
+        adc #S_PTR              ; each shot has its own block: it is cut differently
         sta vs_ptr,x
         lda #S_COL
         sta vs_col,x
@@ -323,25 +517,3 @@ sg_next iny
         rts
 .fi
 
-f_cool  .byte 0                 ; ticks until the next shot is allowed
-sh_i    .byte 0
-sv_t    .byte 0
-sv_zh   .byte 0
-sv_r    .byte 0
-sv_m    .byte 0
-sv_sx   .byte 0
-sh_xl   .fill S_NSHOT, 0
-sh_xh   .fill S_NSHOT, 0
-sh_zl   .fill S_NSHOT, 0
-sh_zh   .fill S_NSHOT, 0
-sh_al   .fill S_NSHOT, 0
-sh_ah   .fill S_NSHOT, 0
-sh_vxl  .fill S_NSHOT, 0
-sh_vxh  .fill S_NSHOT, 0
-sh_vzl  .fill S_NSHOT, 0
-sh_vzh  .fill S_NSHOT, 0
-sh_life .fill S_NSHOT, 0
-sv_on   .fill S_NSHOT, 0
-sv_xl   .fill S_NSHOT, 0
-sv_xh   .fill S_NSHOT, 0
-sv_y    .fill S_NSHOT, 0

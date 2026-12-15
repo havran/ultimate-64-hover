@@ -86,7 +86,13 @@ eloop   ldy vk
         jsr fill
         lda mk_on               ; drawn after the craft's tile row: note what it covers of the craft
         beq +
-        jmp mark_cover
+        jsr mark_cover
++
+.if FLY
+        lda sk_on               ; and of the shots whose tile row is behind
+        beq +
+        jmp shots_mark
+.fi
 +       rts
 .else
         jmp fill

@@ -28,3 +28,4 @@ __pycache__/
 /radar.inc
 /boot.inc
 /mux_shapes.inc
+/panel.inc
