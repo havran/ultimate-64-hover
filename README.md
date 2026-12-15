@@ -582,11 +582,20 @@ Stage 4 of `PLAN_LANDER.md`. Spec `ref/lander_panel.py`, code `panel.asm`.
   rows 20 to 24), so it needs no raster split and is double buffered like the picture.
   Text is a 3 x 5 font in multicolor pixels, one glyph per cell, always pixel value `%10`:
   the colour is the low nibble of the cell's screen RAM and can change every frame.
-- **FUEL** bar (20 cells, 80 pixels): green, then yellow, then red. The tank holds 20480
-  units. Fire (hover) burns 20 a frame, about 20 s of fire; pushing the craft sideways
-  with the stick burns a quarter of that, 5 a frame, and the two add up. With an empty
-  tank the engine is dead, no thrust at all. Standing on the pad refuels (128 a frame,
-  about 3 s). A new start after a crash has a full tank.
+- **FUEL** bar (16 cells, 64 pixels): green, then yellow, then red. The tank holds 16384
+  units. Fire (hover) burns 8 a frame, about 41 s of fire; pushing the craft sideways
+  with the stick burns 4 a frame, and the two add up. With an empty tank the engine is
+  dead, no thrust at all. Standing on the pad refuels (128 a frame, about 2.5 s). A new
+  start after a crash has a full tank.
+- **Radar** (`ref/lander_radar.py`, `radar.asm`): a window of the tile map around the
+  craft in the right eight cells of the panel (64 x 40 pixels; one tile is 2 x 2 pixels,
+  so the window is 32 x 20 tiles, far is up and the window never turns). Sea blue, land
+  green, high land dark green (every other tile black), the pad white. The craft's mark
+  in the middle blinks black / white; when the pad is outside the window a white dot on
+  the edge points to it. The map of the whole world is packed once at generation time
+  (4 tiles a byte, 1 KB at `$b000`), so every frame only copies 160 bytes (twice, two
+  lines a tile); the window moves a cell (4 tiles) sideways at a time and a tile at a
+  time in depth, the craft's mark moves inside it. The panel texts moved left for it.
 - **Exhaust** (`ref/lander_plume.py`, `plume.asm`): little dots fly out of the underside,
   drawn into sprites 4 to 7 behind the craft (a second 2 x 2 canvas, 14 lines lower, so
   the dots can fall below the craft). Hover throws 2 dots a frame straight down, a
@@ -600,20 +609,22 @@ Stage 4 of `PLAN_LANDER.md`. Spec `ref/lander_panel.py`, code `panel.asm`.
 - **SCORE**: 100 points for each landing on the pad, once per flight, and only when the
   craft went at least 30 units above the ground (a small hop does not count). A crash
   keeps the score. It wraps at 100000.
-- Cost: the panel adds 22 k cycles per frame, the exhaust 5 k (py65 average 714 994
-  against 687 180 without both, worst frame 780 097 against 764 567). That is 62 % of a
-  PAL frame at 64 MHz and 83 % at 48 MHz in the worst frame (estimates, no badlines or
-  sprite fetches).
-- `run_fly_test.py` (py65): 1724 frames exact, with the panel's bitmap and screen RAM,
-  the exhaust particles and their sprite bytes, 5 landings, 9 crashes, refuelling, an
-  empty tank, the fuel cost of hover and of a sideways push, the score and its wrap. The
-  self test breaks gravity, steering, fuel burn, one font pixel and the exhaust and sees
-  each. VICE `--fly`: 0 wrong pixels in frames 1, 40 and 90 including panel and exhaust.
-  Real Ultimate 64-II (`$8F`): 50 frames/s synced, 83 free running; the panel in both
-  buffers read through the API equals the reference; fuel falls 1015 a second under fire
-  and 254 a second with the stick only (want about 1000 and 250); the exhaust has 24
-  dots alive under fire and none a second after the engine stops. The red and green
-  numbers and the look of the dots have not been seen in motion on the real screen.
+- Cost: the panel adds 22 k cycles per frame, the exhaust 5 k and the radar 7 k (py65
+  average 722 200 against 687 180 without all three, worst frame 790 011 against
+  764 567). That is 63 % of a PAL frame at 64 MHz and 84 % at 48 MHz in the worst frame
+  (estimates, no badlines or sprite fetches).
+- `run_fly_test.py` (py65): 1778 frames exact, with the panel, the radar (the pad seen
+  inside the window and on every edge and corner), the exhaust particles and their sprite
+  bytes, 5 landings, 9 crashes, refuelling, an empty tank, the fuel cost of hover and of
+  a sideways push, the score and its wrap. The self test breaks gravity, steering, fuel
+  burn, one font pixel, the exhaust and one byte of the radar map and sees each. VICE
+  `--fly`: 0 wrong pixels in frames 1, 40 and 90 including panel, radar and exhaust. Real
+  Ultimate 64-II (`$8F`): 50 frames/s synced, 81 free running; the panel and radar in
+  both buffers (bitmap, screen RAM, and colour RAM of the radar) read through the API
+  equal the reference; fuel falls 406 a second under fire and 206 with the stick only
+  (want about 400 and 200); the exhaust has 24 dots alive under fire and none a second
+  after the engine stops. The coloured numbers, the dots and the radar have not been
+  seen in motion on the real screen.
 
 ## Notes
 

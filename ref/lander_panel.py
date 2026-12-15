@@ -7,20 +7,21 @@ rest. Text is a 3 x 5 pixel font in multicolor pixels (4 pixels per cell, one pi
 column left empty); every glyph is one cell, drawn only with pixel value %10, so its
 colour is the low nibble of the cell's screen RAM and can change every frame.
 
-    row 21:  FUEL [bar of 20 cells]      ALT hhh
-    row 23:  HSP hhh  VSP ^vvv           SCORE sssss
+    row 21:  FUEL [bar of 16 cells]  ALT hhh                 radar
+    row 23:  HSP hhh  VSP ^vvv  SCORE sssss         (right eight cells, lander_radar.py)
 
 HSP is the faster of the two horizontal speeds / 8, VSP the vertical one / 4; both
 turn red when the craft is too fast to land. ALT is the height above the ground.
 """
 import lander_fly as F
+import lander_radar as RD
 
 FIRST_CELL = 800                # the five rows start here (cell = row * 40 + column)
 NCELLS = 200
 
 GREEN, RED, WHITE, YELLOW, LGREY, DGREY = 5, 2, 1, 7, 15, 11
 LABEL_BYTE = DGREY << 4 | LGREY
-BAR_FILL = (27, 13)             # bar pixels from which it is green, yellow (else red)
+BAR_FILL = (21, 10)             # bar pixels from which it is green, yellow (else red)
 
 FONT3X5 = {
     "0": (7, 5, 5, 5, 7), "1": (2, 6, 2, 2, 7), "2": (7, 1, 7, 4, 7), "3": (7, 1, 7, 1, 7),
@@ -57,11 +58,11 @@ def glyph_table():
 
 
 # where everything stands (cell numbers)
-FUEL_LABEL, BAR_CELL, BAR_CELLS = 841, 846, 20
-ALT_LABEL, ALT_CELL = 868, 872
+FUEL_LABEL, BAR_CELL, BAR_CELLS = 841, 846, 16
+ALT_LABEL, ALT_CELL = 863, 867
 HSP_LABEL, HSP_CELL = 921, 925
 VSP_LABEL, VSP_ARROW, VSP_CELL = 930, 934, 935
-SCORE_LABEL, SCORE_CELL = 944, 950
+SCORE_LABEL, SCORE_CELL = 939, 945
 LABELS = [(FUEL_LABEL, "FUEL"), (ALT_LABEL, "ALT"), (HSP_LABEL, "HSP"), (VSP_LABEL, "VSP"),
           (SCORE_LABEL, "SCORE")]
 
@@ -102,6 +103,10 @@ def panel(s):
     put(VSP_ARROW, UP if s["vy"] >= 0 else DOWN, RED if s["vy"] < -F.LAND_VY else GREEN)
     number(VSP_CELL, abs(s["vy"]) >> 2, 3, RED if s["vy"] < -F.LAND_VY else GREEN)
     number(SCORE_CELL, s["score"], 5, YELLOW)
+    for k, cell in enumerate(RD.cells(s)):      # the radar: the right eight cells of every row
+        i = k // 8 * 40 + RD.CELL_COL + k % 8
+        bitmap[i * 8:i * 8 + 8] = bytes(cell)
+        screen[i] = RD.SCREEN_BYTE
     return bytes(bitmap), screen
 
 
@@ -113,6 +118,6 @@ def paint(out, bitmap, screen):
             byte = bitmap[i * 8 + line]
             for p in range(4):
                 v = byte >> (6 - 2 * p) & 3
-                colour = (0, screen[i] >> 4, screen[i] & 15, 0)[v]
+                colour = (0, screen[i] >> 4, screen[i] & 15, RD.COLOUR if column >= RD.CELL_COL else 0)[v]
                 y, x = 160 + row * 8 + line, column * 8 + p * 2
                 out[y][x] = out[y][x + 1] = colour

@@ -6,7 +6,7 @@ The joystick turns and tilts the craft, and the tilt pushes it sideways: a leani
 craft flies where it leans, with no button. Fire is the engine for going up. On the
 ground nothing moves sideways until fire lifts the craft. Fire burns fuel; with an
 empty tank the engine is dead (no thrust at all). The hover engine (fire) burns
-FUEL_BURN a frame, a sideways push (stick held) a quarter of that. Both throw out
+FUEL_BURN a frame, a sideways push (stick held) SIDE_BURN. Both throw out
 particles (lander_plume.py). Standing on the pad refuels. A
 landing scores points, once per flight, when the craft went up high enough. Units:
     x, z     camera position, tiles in 8.16 (the 8.8 part is camx / camz)
@@ -31,8 +31,8 @@ ALT_MAX = 175                   # ceiling
 CAMFLOOR = 140                  # lowest camera height
 LAND_VY, LAND_VH, LAND_TILT = 200, 600, 6       # soft enough to land
 CRASH_FRAMES = 75
-FUEL_MAX, FUEL_BURN, REFUEL = 20480, 20, 128    # burn and refuel per frame; the tank shows fuel >> 8 pixels
-SIDE_BURN = FUEL_BURN // 4      # while the stick pushes the craft sideways
+FUEL_MAX, FUEL_BURN, REFUEL = 16384, 8, 128    # burn and refuel per frame; the tank shows fuel >> 8 pixels
+SIDE_BURN = 4                   # while the stick pushes the craft sideways
 EMIT_HOVER, EMIT_SIDE, HOVER_VY = 2, 1, 4       # particles a frame; their downward speed
 ARM_HEIGHT = 30                 # a landing counts after being this high above the ground
 LAND_SCORE = 100
@@ -48,7 +48,7 @@ STARTALT = (L.PADH + GEAR) * 256
 def fly_start():
     return {"x": STARTX << 8, "z": STARTZ << 8, "alt": STARTALT, "vx": 0, "vz": 0, "vy": 0,
             "yaw": 0, "tilt": 0, "mode": LANDED, "timer": 0, "fuel": FUEL_MAX, "score": 0, "armed": 0,
-            "plume": PL.EMPTY, "rng": PL.SEED}
+            "plume": PL.EMPTY, "rng": PL.SEED, "blink": 0}
 
 
 def cam_x(s):
@@ -106,10 +106,16 @@ def ground_height(s):
     return SH.ground(cam_x(s), cam_z(s), 0, SH.SHIPZ)
 
 
-def over_pad(s):
+def craft_tile(s):
+    """Map column and row of the tile under the craft."""
     tx = (cam_x(s) >> 8) * L.T + ((cam_x(s) & 255) * L.T >> 8)
     tz = (cam_z(s) >> 8) * L.T + ((cam_z(s) & 255) * L.T >> 8) + SHIPREL
-    return L.TMAP[(tz // L.T) & L.MASK][(tx // L.T) & L.MASK] >> 4 == L.PAD
+    return (tx // L.T) & L.MASK, (tz // L.T) & L.MASK
+
+
+def over_pad(s):
+    tx, tz = craft_tile(s)
+    return L.TMAP[tz][tx] >> 4 == L.PAD
 
 
 def _contact(s):
@@ -140,6 +146,7 @@ def _contact(s):
 def fly_step(state, joy):
     """State after one frame with the joystick bits joy."""
     s = dict(state)
+    s["blink"] = (s["blink"] + 1) & 255
     exhaust, fresh = (0, 0, 0), False
     if s["mode"] == CRASHED:
         s["timer"] -= 1

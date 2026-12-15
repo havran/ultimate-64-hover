@@ -288,4 +288,5 @@ pbput   jsr glyph_put
         #setcell P_SCORE
         lda #5
         sta pcnt
-        jmp put_digits
+        jsr put_digits
+        jmp radar_draw

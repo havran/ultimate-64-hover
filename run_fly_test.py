@@ -12,6 +12,7 @@ import lander as L
 import lander_fly as F
 import lander_panel as PN
 import lander_plume as PL
+import lander_radar as RD
 import lander_ship as SH
 
 LT, R, T, JT = CT.LT, CT.R, CT.T, CT.JT
@@ -38,6 +39,7 @@ def state(m):
     s["fuel"] = word(lb["f_fuel"])
     s["score"] = int("".join(str(d) for d in mem[lb["f_score"]:lb["f_score"] + 5]))
     s["armed"] = mem[lb["f_armed"]]
+    s["blink"] = mem[lb["f_blink"]]
     plume = []
     for i in range(PL.NP):
         x, y, vx, vy, age = (mem[lb[n] + i] for n in ("pl_x", "pl_y", "pl_vx", "pl_vy", "pl_age"))
@@ -60,7 +62,7 @@ def poke(m, s):
     for k in ("alt", "vx", "vz", "vy"):
         put("f_" + k, s[k], 2)
     for k, label in (("yaw", "c_yaw"), ("tilt", "c_tilt"), ("mode", "f_mode"), ("timer", "f_timer"),
-                     ("armed", "f_armed")):
+                     ("armed", "f_armed"), ("blink", "f_blink")):
         put(label, s[k], 1)
     put("f_fuel", s["fuel"], 2)
     put("pl_rng", s["rng"], 1)
@@ -105,11 +107,21 @@ def check(m, s, n):
                              % (n, s["yaw"], s["tilt"], below, sum(a != b for a, b in zip(got_s, want_s))))
 
 
+def pad_mark(s):
+    """Where the radar shows the pad: inside the window, or which edge the dot is on."""
+    ctx, ctz = F.craft_tile(s)
+    ri = (RD.PADCX - (((ctx >> 2) - 4) & 15) * 4) & 63
+    rj = (ctz + RD.PADK) & 63
+    return ("in" if ri < 32 else "right" if ri < 48 else "left",
+            "in" if rj < RD.ROWS else "bottom" if rj < 42 else "top")
+
+
 class Flight:
     def __init__(self, machine):
         self.m, self.s, self.n = machine, F.fly_start(), 0
         self.cycles, self.events, self.yaws, self.belows = [], [], set(), set()
         self.top = 0
+        self.pad_marks = set()
 
     def run(self, joy, frames, until=None):
         """joy: bits, or a function of the state. Stops early when until(state) holds."""
@@ -124,6 +136,7 @@ class Flight:
             self.yaws.add(self.s["yaw"])
             self.belows.add(F.view(self.s)[1])
             self.top = max(self.top, self.s["alt"] >> 8)
+            self.pad_marks.add(pad_mark(self.s))
             if until and until(self.s):
                 return
 
@@ -240,6 +253,11 @@ def scripted(machine):
         f.run(0, 60, until=crashed)
         f.expect(F.CRASHED, name)
         f.run(0, F.CRASH_FRAMES)
+    for dx in (-36, 0, 36):                             # the radar's pad dot, all round the pad
+        for dz in (-36, 0, 36):
+            f.place(x=((RD.PADCX + dx) & 63) << 16 | 0x4000, z=((RD.PADCZ + dz - 3) & 63) << 16 | 0x9000,
+                    alt=150 * 256, vx=0, vz=0, vy=0, mode=F.FLYING, yaw=0, tilt=0)
+            f.run(0, 6)
     f.place(x=(65530 << 8), z=(65530 << 8), alt=120 * 256, vx=4000, vz=4000, vy=0, mode=F.FLYING,
             yaw=32, tilt=16)
     f.run(FIRE | UP | RIGHT, 30)                        # across the wrap of the map
@@ -259,12 +277,14 @@ def high_or_low(want):
 
 
 def selftest():
-    print("self test: broken gravity, steering, fuel burn, font and exhaust, expect mismatches")
+    print("self test: broken gravity, steering, fuel burn, font, exhaust and radar map, expect mismatches")
     for what, label, offset, old, new in (("gravity", "fnothrust", 5, F.GRAVITY, F.GRAVITY + 1),
                                           ("steering", "c_dir", 1, 0, 128),
                                           ("fuel burn", "fburn", 1, F.FUEL_BURN, F.FUEL_BURN + 1),
                                           ("font", "p_font", 8 * 5 + 1, 0xA8, 0xA0),
-                                          ("exhaust", "p_jx", 1, 1, 2)):
+                                          ("exhaust", "p_jx", 1, 1, 2),
+                                          ("radar map", "rmap", 44 * 16 + 8, RD.RMAP[44 * 16 + 8],
+                                           RD.RMAP[44 * 16 + 8] ^ 0x30)):
         m = build("fly_broken")
         a = m.labels[label] + offset
         assert m.mem[a] == old, (what, m.mem[a])
@@ -287,6 +307,9 @@ def main():
         "the flight does not cover enough: %s" % ((landings, crashes, restarts, len(f.yaws), len(f.belows)),)
     print("%d frames exact; %d landings, %d crashes, %d new starts, %d headings, craft %d..%d below the camera"
           % (f.n, landings, crashes, restarts, len(f.yaws), min(f.belows), max(f.belows)))
+    assert len(f.pad_marks) >= 7 and ("in", "in") in f.pad_marks, "radar not covered: %s" % sorted(f.pad_marks)
+    print("radar: the pad was seen %d ways (inside, or on an edge/corner): %s"
+          % (len(f.pad_marks), ", ".join("%s/%s" % m for m in sorted(f.pad_marks))))
     LT.report(f.cycles)
     selftest()
     print("OK")

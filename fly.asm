@@ -19,6 +19,8 @@ fly_start
         dex
         bpl -
 fly_restart                     ; after a crash the score stays
+        lda #0
+        sta f_blink
         lda #<F_STARTX
         sta camx
         lda #>F_STARTX
@@ -51,6 +53,7 @@ fly_restart                     ; after a crash the score stays
         jmp plume_clear
 
 fly_step
+        inc f_blink
         lda #0                  ; no exhaust unless the engine works
         sta f_emit
         lda #$ff                ; port A all high: the joystick pulls lines low
@@ -271,6 +274,15 @@ fly_contact
         clc
         adc #64
         jsr ground
+        pha
+        lda c_gix               ; the tile under the craft (later ground() calls move c_gix)
+        sta f_ctx
+        lda c_giz
+        sec
+        sbc #1
+        and #MAPMASK
+        sta f_ctz
+        pla
         clc
         adc #F_GEAR
         sta f_floor
@@ -478,4 +490,7 @@ f_floor .byte 0
 f_fuel  .word 0
 f_score .fill 5                 ; decimal digits, most significant first
 f_armed .byte 0
+f_ctx   .byte 0                 ; map column and row under the craft
+f_ctz   .byte 0
+f_blink .byte 0                 ; counts frames, for the blinking radar marks
 f_below .byte 0

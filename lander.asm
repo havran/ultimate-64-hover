@@ -130,6 +130,7 @@ joyval  = $cc           ; this frame's pressed directions, 1 bits
         jsr fly_start
         jsr panel_init
         jsr plume_init
+        jsr radar_init
 .fi
 
 main_loop
@@ -904,7 +905,12 @@ scryhi  .fill NPOINTS
         .include "fly.asm"
         .include "panel.asm"
         .include "plume.asm"
+        .include "radar.asm"
 .fi
         .cerror * > $6000, "the craft code overlaps the bitmap at $6000"
 .fi
         .include "lander_map.inc"
+.if FLY
+        * = $b000
+        .include "radar.inc"            ; the packed map for the radar, 1 KB
+.fi
