@@ -55,7 +55,7 @@ snímky (Ultimate, meraný); maskuje sa aj výfuk. Sprite multiplexer (`mux.asm`
 dáva strelám a nepriateľom sprajty, ktoré sú práve voľné (loď a výfuk majú pevné); stojí asi 0,6 %
 snímky, VICE ho overil na 15 sprajtoch. Strely (`ref/lander_shots.py`, `shots.asm`): RETURN alebo fire
 joysticku v porte 1, 4 strely, zánik časom alebo zemou; py65 aj VICE sedí. Zostáva: lacnejšie kreslenie,
-nepriatelia, zakrytie striel kopcami, farby (flickering).
+nepriatelia, zakrytie striel kopcami.
 
 ## Kľúčové rozhodnutie: kamera sa neotáča
 
