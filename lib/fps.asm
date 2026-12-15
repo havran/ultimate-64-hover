@@ -37,10 +37,17 @@ fps_init
         ldx #60
 +       stx rate
         stx ticks
+.if FLY
+        lda #<mx_irq            ; the sprite multiplexer interrupt does the frame count as well
+        sta $fffe
+        lda #>mx_irq
+        sta $ffff
+.else
         lda #<fps_irq
         sta $fffe
         lda #>fps_irq
         sta $ffff
+.fi
         lda #251
         sta $d012
         lda $d011
@@ -58,7 +65,12 @@ fps_init
 fps_irq pha
         lda #1
         sta $d019
-        inc vbl
+        jsr fps_vbl
+        pla
+        rti
+
+; one video frame has passed (line 251): count it, and the second
+fps_vbl inc vbl
         dec ticks
         bne +
         lda rate
@@ -70,8 +82,7 @@ fps_irq pha
         lda #0
         sta rendered
         sta rendered+1
-+       pla
-        rti
++       rts
 .fi
 
 ; after every flip: count the frame and look at the SPACE key

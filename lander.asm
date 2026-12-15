@@ -40,6 +40,7 @@ CRAFT   = 0
 FLY     = 0
 BOOT    = FLY && !TEST      ; the start screen (boot.asm)
 OBJECTS = FLY               ; boxes and pyramids on the ground (objects.asm)
+MUXTEST = 0                 ; 1: the multiplexer also shows a test scene (ref/lander_mux.py TEST_SCENE)
 OCCLUDE = FLY               ; objects and land nearer than the craft hide it (craft.asm, cover)
 PICFRAMES  = 1 + FLY           ; video frames per picture: 2 = 25 (PAL) or 30 (NTSC) fps, F1 switches to 1
         .endweak
@@ -139,6 +140,9 @@ orow    = $fe           ; 2 bytes: object map row (OBJECTS=1)
         jsr panel_init
         jsr plume_init
         jsr radar_init
+.if !TEST && !COUNTER
+        jsr mx_init
+.fi
 .fi
 
 .if COUNTER && !TEST
@@ -957,14 +961,20 @@ scryhi  .fill NPOINTS
         .include "lander.inc"
         .cerror GEN_TILESX != TILESX || GEN_TILESZ != TILESZ, "run gen_lander.py with the same grid size"
         .cerror * > $4000, "code and data overlap the screen at $4000"
+.if FLY
+        .include "radar.asm"            ; low in memory, not in the VIC bank: that is full
+        .cerror * > $4000, "the radar code runs into the VIC bank"
+.fi
 .if CRAFT
         * = $4600               ; above the sprites of buffer A, below its bitmap
+.if FLY
+        .include "mux_shapes.inc"       ; sprite blocks 24 .. 28 (the same in buffer B at $c600)
+.fi
         .include "craft.asm"
 .if FLY
         .include "fly.asm"
         .include "panel.asm"
         .include "plume.asm"
-        .include "radar.asm"
 .fi
         .cerror * > $6000, "the craft code overlaps the bitmap at $6000"
 .fi
@@ -972,6 +982,10 @@ scryhi  .fill NPOINTS
 .if FLY
         * = $b000
         .include "radar.inc"            ; the packed map for the radar, 1 KB
+        * = $c600               ; bank 3 between the sprites and the I/O area
+        .include "mux_shapes.inc"
+        .include "mux.asm"
+        .cerror * > $d000, "the multiplexer runs into the I/O area"
 .if BOOT
         * = $b400
         .include "boot.asm"             ; start screen, runs once and is not needed again

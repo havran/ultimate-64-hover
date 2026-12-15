@@ -17,6 +17,10 @@ wf_next lda vbl                 ; the raster interrupt fires at line 251
         cmp pskip
         bcc wf_next
 wf_go
+.elsif FLY
+        lda vbl                 ; the multiplexer interrupt at line 251 counts it (mux.asm)
+-       cmp vbl
+        beq -
 .else
         lda #251
 -       cmp $d012

@@ -761,6 +761,52 @@ Stage 4 of `PLAN_LANDER.md`. Spec `ref/lander_panel.py`, code `panel.asm`.
   the cut of craft and exhaust costs about 0.5 to 2 % (the measurement itself varies by about
   0.5 %). The hidden craft was not looked at on the machine by me.
 
+## Lander: sprite multiplexer (`lander_fly.prg`)
+
+More sprites than the VIC-II has, for bullets and enemies. The craft (4 sprites) and its exhaust
+(4) already use all eight hardware sprites, but a hardware sprite is busy for 21 lines only: above
+the craft, beside its top or below its exhaust it can show something else and be pointed at the
+craft's picture later.
+
+- Reference `ref/lander_mux.py`: `schedule(entries)`. An entry is (x, y, block, colour, hw). The
+  craft and the exhaust are **pinned** to hardware sprites 0 to 7 (as before), everything else
+  (`hw = None`) takes the highest hardware sprite that is free at its y: its last picture ended
+  at least `GAP` = 3 lines before, and a pinned picture that comes later is not closer than 3 lines.
+  The result is the **prime** (registers at the start of the frame: each hardware sprite's first
+  picture) and the **events** (later pictures: a raster interrupt in the line after the previous
+  picture ended, y + 22, writes x, y, colour, the ninth bit of x and the sprite pointer). Entries
+  that find no free sprite are dropped, as are y above 250, more than 24 entries or 16 events.
+- 6502 `mux.asm` (in bank 3 at `$c740`, the VIC does not read it there): `mx_commit` sorts the
+  entries by y (stable insertion sort) and builds the tables; `mx_prime` writes the registers and arms
+  the first event; `mx_irq` is the one raster interrupt: it does the events (each arms the next
+  line, or processes it at once if the line has come) and, at line 251, the frame count (`fps_vbl`)
+  and the prime for the next frame. `craft_show` (`fly.asm`, after the flip) adds the craft and the
+  exhaust and calls `mx_game` (bullets and enemies will add theirs there). `wait_flip` waits for the
+  `vbl` the interrupt counts, because polling for line 251 would never see it (the interrupt
+  takes that line). In no sync mode the prime comes in the middle of a frame: the events that
+  have gone by are skipped for that frame, the frame interrupt is kept.
+- Not done on one sprite twice in a row without a gap (the craft's top and bottom halves on
+  the same sprite): the two writes and the pointer must fall into one raster line, and at 1 MHz in
+  VICE that does not work (found out: the bottom half did not show). With a gap and different
+  sprites the timing is not tight: it also works at 1 MHz, so VICE, which has no turbo, checks it.
+- Memory: sprite blocks 24 to 28 (`$4600`, `$c600`, generated into `mux_shapes.inc` by
+  `gen_craft.py`; the shapes are `SHAPES` in the reference) pushed the craft code up, so `radar.asm`
+  moved to low RAM below `$4000` (the VIC bank was full: 47 bytes left).
+- Tests: `run_mux_test.py` (py65, the scheduler `mx_commit` against `schedule`): 316 cases (the craft
+  with its exhaust at 7 heights, with bullets above, among and below, a crowd, all eight sprites
+  pinned, ninth bit of x, too low, 300 random lists), 2293 sprites shown and 1128 events, bit for
+  bit; the self test breaks the gap, the event line, the stable sort and the pool order and sees all
+  four. `mx_commit` costs at most 10 356 cycles for 24 entries (**py65, 1 MHz**), 3 061 for the
+  craft alone. VICE `--fly --mux --view=d --cut=5`: a test scene of 15 pool sprites (`TEST_SCENE`,
+  5 shapes, colours, the ninth bit of x, 4 sprites in one line, one beside the craft, some over the
+  panel) with the craft and the exhaust: frames 1, 40, 90: 0 wrong pixels (the composition of the
+  expected picture is `MX.draw_pool`). Without `--mux` the same frames: 0 wrong pixels.
+- Ultimate 64-II (measured, `$D031` = `$8F`): the normal build in the same six positions as above:
+  63.3, 63.4, 63.4 frames/s in the three worst, 67.8 median, 76.3 cheapest (63.7, 63.9, 63.7 /
+  68.3 / 76.7 before), so the multiplexer costs about 0.6 %; 25.0 pictures a second synced.
+  `lander_fly_mux.prg` (the same with the test scene: 23 sprites, 14 events a frame): 25.1 synced,
+  74 to 76 pictures a second without sync. I did not look at it on the monitor.
+
 ## Notes
 
 - Stage A was rewritten from the description in `CLAUDE.md`; the original sources

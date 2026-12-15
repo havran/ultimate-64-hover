@@ -51,7 +51,7 @@ def stub_roms():
             f.write(data)
 
 
-def build(name, n, cells, joy=False, craft=False, fly=False):
+def build(name, n, cells, joy=False, craft=False, fly=False, mux=False):
     LT.gen_lander.main(L.TILESX, L.TILESZ)
     if craft:
         import gen_craft
@@ -62,7 +62,7 @@ def build(name, n, cells, joy=False, craft=False, fly=False):
     lbl = prg[:-4] + ".lbl"
     subprocess.run([LT.ASM, "-a", "-q", "lander.asm", "-o", prg, "-l", lbl, "-D", "SHOWFPS=0",
                     "-D", "TILESX=%d" % L.TILESX, "-D", "TILESZ=%d" % L.TILESZ,
-                    "-D", "JOY=%d" % joy, "-D", "CRAFT=%d" % craft, "-D", "FLY=%d" % fly, "-D", "BOOT=0", "-D", "CELLS=%d" % cells, "-D", "STARTFRAME=%d" % start, "-D", "STOPAT=%d" % n],
+                    "-D", "JOY=%d" % joy, "-D", "CRAFT=%d" % craft, "-D", "FLY=%d" % fly, "-D", "BOOT=0", "-D", "MUXTEST=%d" % mux, "-D", "CELLS=%d" % cells, "-D", "STARTFRAME=%d" % start, "-D", "STOPAT=%d" % n],
                    cwd=ROOT, check=True)
     labels = {}
     for line in open(lbl):
@@ -101,6 +101,7 @@ def main():
     cells = 1 if "--cells" in args else 0
     model = "-ntsc" if "--ntsc" in args else "-pal"
     fly = "--fly" in args
+    mux = "--mux" in args
     craft = fly or "--craft" in args
     joy = craft or "--joy" in args
     held = L.JOY_UP | (L.JOY_FIRE if fly else L.JOY_RIGHT)
@@ -117,8 +118,9 @@ def main():
     failed = False
     for n in frames:
         tag = "lander_v%d_frame%d%s" % (2 if cells else 1, n, "_ntsc" if model == "-ntsc" else "")
+        tag += "_mux" if mux else ""
         tag += "_fly" if fly else "_craft" if craft else "_joy" if joy else ""
-        prg, shown, labels = build(tag, n, cells, joy, craft, fly)
+        prg, shown, labels = build(tag, n, cells, joy, craft, fly, mux)
         halt, press = labels["halt"], ""
         if joy:     # stop before the first frame and hold the joystick through joyinj
             press = "break %04x\ng 080d\n> %04x %02x\ndel 2\n" % (
@@ -132,13 +134,13 @@ def main():
             # pass), so that the screenshot shows the buffer flipped in, then take it
             f.write('load "%s" 0 0801\nbreak %04x\n%signore 1 20000\ng\nscreenshot "%s" 2\nquit\n'
                     % (prg.replace(os.sep, "/"), halt, press or "g 080d\n", shot.replace(os.sep, "/")))
-        subprocess.run(vice_command() + [model,
+        run = subprocess.run(vice_command() + [model,
                         "-kernal", os.path.join(STUB, "kernal.rom"), "-basic", os.path.join(STUB, "basic.rom"),
                         "-chargen", os.path.join(STUB, "chargen.rom"), "-drive8type", "0", "+sound", "-warp",
                         "-VICIIfilter", "0", "-moncommands", mon,
                         "-limitcycles", str(4000000 + 1400000 * (shown + 2))],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=300)
-        assert os.path.exists(shot), "VICE wrote no screenshot"
+                       capture_output=True, text=True, timeout=300)
+        assert os.path.exists(shot), "VICE wrote no screenshot: " + (run.stdout + run.stderr)[-1200:]
         if fly:
             import lander_fly as F
             import lander_ship as SH
@@ -162,15 +164,21 @@ def main():
             img, cls, _ = L.render(n)
         screen = L.cells(cls) if cells else [0 if i >= 1000 - 40 * L.CUTROWS else L.CELL[L.LAND] for i in range(1000)]
         if craft:
-            plume = None
+            plume = behind = None
+            if fly and mux:
+                import lander_mux as MX
+                entries = MX.craft_entries(SH.sprite_y(below)) + MX.test_entries()
+                behind = lambda out: MX.draw_pool(out, entries, SH.SPRITE_COLOURS[1], SH.SPRITE_COLOURS[3])
             if fly:
                 import lander_plume as PL
                 plume = (PL.canvas(cam["plume"], below, SH.cover), PL.sprite_y(below), PL.colours())
             want = SH.screen_image(img, screen, cam["yaw"], cam["tilt"], below if fly else SH.BELOW, plume,
-                                   SH.cover if fly else None)
+                                   SH.cover if fly else None, behind)
             if fly:
                 import lander_panel as PN
                 PN.paint(want, *PN.panel(cam))
+                if behind:      # sprites are in front of the panel's bitmap too
+                    behind(want)
         else:
             colours = L.colour_image(img, screen)
             want = [[colours[y // 2][x // 2] for x in range(320)] for y in range(200)]

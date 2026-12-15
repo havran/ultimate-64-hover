@@ -49,6 +49,8 @@ $landers = @(
     @{ name = "lander_craft";  grid = @("12", "12", "5", "170", "2", "5"); defines = @("-D", "CELLS=1", "-D", "JOY=1", "-D", "CRAFT=1") }
     # step 5: thrust, gravity, landing on the pad and crashing
     @{ name = "lander_fly";    grid = @("12", "12", "5", "170", "2", "5"); defines = @("-D", "CELLS=1", "-D", "JOY=1", "-D", "CRAFT=1", "-D", "FLY=1") }
+    # the same with the sprite multiplexer's test scene: 15 more sprites among the craft's
+    @{ name = "lander_fly_mux"; grid = @("12", "12", "5", "170", "2", "5"); defines = @("-D", "CELLS=1", "-D", "JOY=1", "-D", "CRAFT=1", "-D", "FLY=1", "-D", "MUXTEST=1") }
 )
 foreach ($p in $landers) {
     Invoke-Step python (@("gen_lander.py") + $p.grid)

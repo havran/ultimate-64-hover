@@ -525,22 +525,10 @@ fslow   lda f_vel,x
 +       rts
 
 .if !TEST
+; the sprites of the picture now shown, through the multiplexer (mux.asm): the craft's four
+; sprites on hardware sprites 0 to 3, the exhaust's on 4 to 7 (pinned), whatever else (mx_game) on
+; any hardware sprite that is free at that height
 craft_show
-        lda c_spry
-        sta $d001
-        sta $d003
-        clc
-        adc #21
-        sta $d005
-        sta $d007
-        lda c_spry              ; the exhaust, PL_DY lines lower
-        clc
-        adc #PL_DY
-        sta $d009
-        sta $d00b
-        adc #21
-        sta $d00d
-        sta $d00f
         ldx #0                  ; colours: normal, or flashing after a crash
         lda f_mode
         cmp #CRASHED
@@ -555,11 +543,76 @@ craft_show
         lda fcolours+1,x
         sta $d026
         lda fcolours+2,x
-        ldx #3
--       sta $d027,x
-        dex
+        sta cs_col
+        jsr mx_clear
+        lda #7
+        sta cs_k
+cs_lp   jsr mx_new              ; X = the new entry (the list has room: 8 of 16)
+        ldy cs_k
+        lda mx_cx,y
+        clc
+        adc #<C_SPRITE_X
+        sta vs_xlo,x
+        lda #0
+        sta vs_xhi,x
+        lda mx_cy,y
+        clc
+        adc c_spry
+        sta vs_y,x
+        lda mx_cptr,y
+        sta vs_ptr,x
+        lda mx_chw,y
+        sta vs_hw,x
+        cpy #4
+        lda #PL_IND
+        bcs +
+        lda cs_col
++       sta vs_col,x
+        dec cs_k
+        bpl cs_lp
+        jsr mx_game
+        sei
+        lda #$f8
+        sta mx_scr
+        lda backhi              ; the picture shown is the one just drawn
+        and #$80
+        ora #$43                ; its sprite pointers: $43f8 or $c3f8
+        sta mx_scr+1
+        jsr mx_commit
+        jsr mx_prime
+        cli
+        rts
+
+; bullets and enemies will add their entries here (any hardware sprite that is free)
+.if MUXTEST
+mx_game ldy #MT_N - 1
+-       jsr mx_new
+        bcs +
+        lda mt_x,y
+        sta vs_xlo,x
+        lda mt_xhi,y
+        sta vs_xhi,x
+        lda mt_y,y
+        sta vs_y,x
+        lda mt_ptr,y
+        sta vs_ptr,x
+        lda mt_col,y
+        sta vs_col,x
+        lda #$ff
+        sta vs_hw,x
++       dey
         bpl -
         rts
+.else
+mx_game rts
+.fi
+
+cs_k    .byte 0
+cs_col  .byte 0
+mx_cx   .byte 0, 24, 0, 24, 0, 24, 0, 24            ; the craft: top left and right, bottom left and right
+mx_cy   .byte 0, 0, 21, 21, PL_DY, PL_DY, PL_DY + 21, PL_DY + 21
+mx_cptr .byte SPRPTR, SPRPTR + 1, SPRPTR + 2, SPRPTR + 3, PLUMEPTR, PLUMEPTR + 1, PLUMEPTR + 2, PLUMEPTR + 3
+mx_chw  .byte 0, 1, 2, 3, 4, 5, 6, 7            ; each on its own hardware sprite, as before
 
 ;       $d025, $d026, sprite colour
 fcolours

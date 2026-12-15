@@ -12,6 +12,7 @@ import lander_panel as P  # noqa: E402
 import lander_radar as RD  # noqa: E402
 import lander_boot as BT  # noqa: E402
 import lander_plume as PL  # noqa: E402
+import lander_mux as MX  # noqa: E402
 import lander_ship as SH  # noqa: E402
 from gen_data import bytes_block  # noqa: E402
 
@@ -91,6 +92,12 @@ def main():
     out.append(bytes_block("c_ffix", [PATTERN[f] if f else 0 for _, _, f in SH.FACES]))
     out.append(bytes_block("c_recip", [SH.recip(z) for z in range(-64, 64)]))
     out.append(bytes_block("c_litpat", [PATTERN[SH.pattern_class(i)] for i in range(256)]))
+    out.append("MT_N = %d" % len(MX.TEST_SCENE))                              # the multiplexer's test scene
+    out.append(bytes_block("mt_x", [x & 255 for x, _, _, _ in MX.TEST_SCENE]))
+    out.append(bytes_block("mt_xhi", [x >> 8 for x, _, _, _ in MX.TEST_SCENE]))
+    out.append(bytes_block("mt_y", [y for _, y, _, _ in MX.TEST_SCENE]))
+    out.append(bytes_block("mt_ptr", [MX.PTR0 + k for _, _, k, _ in MX.TEST_SCENE]))
+    out.append(bytes_block("mt_col", [col for _, _, _, col in MX.TEST_SCENE]))
     out.append(bytes_block("c_dir", [255 if d is None else d for d in SH.DIRECTIONS]))
     out.append(bytes_block("c_rowofs", [(y // 21) * 128 + (y % 21) * 3 for y in range(SH.SPRH)]))
     out.append(bytes_block("c_colofs", [0, 1, 2, 64, 65, 66]))
@@ -118,6 +125,9 @@ def main():
     out.append(bytes_block("p_lglyph", [g for _, g in labels]))
     with open(os.path.join(ROOT, "craft.inc"), "w", newline="\n") as f:
         f.write("\n".join(out) + "\n")
+    with open(os.path.join(ROOT, "mux_shapes.inc"), "w", newline="\n") as f:    # sprite blocks 24 .. 28
+        for k in range(MX.NSHAPES):
+            f.write("        .byte " + ", ".join(str(b) for b in MX.shape_bytes(k)) + "\n")
     with open(os.path.join(ROOT, "boot.inc"), "w", newline="\n") as f:         # the start screen text
         f.write(boot_inc())
     with open(os.path.join(ROOT, "radar.inc"), "w", newline="\n") as f:        # at $b000

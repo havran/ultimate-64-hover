@@ -352,10 +352,12 @@ def sprite_y(below=BELOW):
     return 50 + 2 * L.CY + centre_line(below) - CVY
 
 
-def screen_image(img, screen, yaw, tilt, below=BELOW, plume=None, cover=None):
+def screen_image(img, screen, yaw, tilt, below=BELOW, plume=None, cover=None, behind=None):
     """VIC colour of every pixel of the 320 x 200 screen: bitmap with the sprites over it."""
     land = L.colour_image(img, screen)
     out = [[land[y // 2][x // 2] for x in range(320)] for y in range(200)]
+    if behind:                                  # the multiplexer's pool sprites: behind everything else
+        behind(out)
     if plume:                                   # (canvas, line of its top, colours): behind the craft
         canvas, top, colours = plume
         for y, row in enumerate(canvas):
