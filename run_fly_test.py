@@ -11,6 +11,7 @@ import run_craft_test as CT
 import lander as L
 import lander_fly as F
 import lander_panel as PN
+import lander_plume as PL
 import lander_ship as SH
 
 LT, R, T, JT = CT.LT, CT.R, CT.T, CT.JT
@@ -37,6 +38,11 @@ def state(m):
     s["fuel"] = word(lb["f_fuel"])
     s["score"] = int("".join(str(d) for d in mem[lb["f_score"]:lb["f_score"] + 5]))
     s["armed"] = mem[lb["f_armed"]]
+    plume = []
+    for i in range(PL.NP):
+        x, y, vx, vy, age = (mem[lb[n] + i] for n in ("pl_x", "pl_y", "pl_vx", "pl_vy", "pl_age"))
+        plume.append((x, y, vx - 256 if vx > 127 else vx, vy - 256 if vy > 127 else vy, age) if age else PL.DEAD)
+    s["plume"], s["rng"] = tuple(plume), mem[lb["pl_rng"]]
     return s
 
 
@@ -57,6 +63,10 @@ def poke(m, s):
                      ("armed", "f_armed")):
         put(label, s[k], 1)
     put("f_fuel", s["fuel"], 2)
+    put("pl_rng", s["rng"], 1)
+    for i, (x, y, vx, vy, age) in enumerate(s["plume"]):
+        for n, v in (("pl_x", x), ("pl_y", y), ("pl_vx", vx), ("pl_vy", vy), ("pl_age", age)):
+            mem[lb[n] + i] = v & 255
     for i, ch in enumerate("%05d" % s["score"]):
         mem[lb["f_score"] + i] = int(ch)
 
@@ -85,6 +95,10 @@ def check(m, s, n):
         if list(mem[a:a + 1000]) != m.screens[a]:
             raise AssertionError("frame %d: screen RAM $%04x differs" % (n, a))
     want_s = SH.sprite_bytes(SH.sprite_canvas(s["yaw"], s["tilt"], below))
+    base = ((mem[T.BACKHI] & 0x80) | 0x45) << 8         # the exhaust, sprites 4 to 7
+    if bytes(mem[base:base + 256]) != SH.sprite_bytes(PL.canvas(s["plume"])):
+        raise AssertionError("frame %d: exhaust sprites differ (%d particles)"
+                             % (n, sum(1 for p in s["plume"] if p[4])))
     got_s = CT.sprites(m)
     if got_s != want_s:
         raise AssertionError("frame %d (yaw %d tilt %d below %d): sprites differ in %d bytes"
@@ -175,6 +189,13 @@ def scripted(machine):
     f.over_pad(40 * 256)
     f.run(UP, 20)                                       # in the air the stick alone flies it
     assert f.s["vz"] > 500 and f.s["vy"] < 0, "no sideways thrust without fire"
+    f.over_pad(40 * 256, fuel=F.FUEL_MAX)               # what a second of each kind of push costs
+    f.run(FIRE, 10)
+    assert f.s["fuel"] == F.FUEL_MAX - 10 * F.FUEL_BURN, f.s["fuel"]
+    f.over_pad(40 * 256, fuel=F.FUEL_MAX)
+    f.run(UP, 10)
+    assert f.s["fuel"] == F.FUEL_MAX - 10 * F.SIDE_BURN, f.s["fuel"]
+    assert sum(1 for p in f.s["plume"] if p[4]) > 5, "no exhaust"
     f.over_pad(128, vy=-150)
     f.run(0, 3)
     f.expect(F.LANDED, "soft touch")
@@ -238,11 +259,12 @@ def high_or_low(want):
 
 
 def selftest():
-    print("self test: broken gravity, steering, fuel burn and font, expect mismatches")
+    print("self test: broken gravity, steering, fuel burn, font and exhaust, expect mismatches")
     for what, label, offset, old, new in (("gravity", "fnothrust", 5, F.GRAVITY, F.GRAVITY + 1),
                                           ("steering", "c_dir", 1, 0, 128),
-                                          ("fuel burn", "fburn", 5, F.FUEL_BURN, F.FUEL_BURN + 1),
-                                          ("font", "p_font", 8 * 5 + 1, 0xA8, 0xA0)):
+                                          ("fuel burn", "fburn", 1, F.FUEL_BURN, F.FUEL_BURN + 1),
+                                          ("font", "p_font", 8 * 5 + 1, 0xA8, 0xA0),
+                                          ("exhaust", "p_jx", 1, 1, 2)):
         m = build("fly_broken")
         a = m.labels[label] + offset
         assert m.mem[a] == old, (what, m.mem[a])

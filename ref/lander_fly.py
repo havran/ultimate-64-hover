@@ -5,7 +5,9 @@ for bit.
 The joystick turns and tilts the craft, and the tilt pushes it sideways: a leaning
 craft flies where it leans, with no button. Fire is the engine for going up. On the
 ground nothing moves sideways until fire lifts the craft. Fire burns fuel; with an
-empty tank the engine is dead (no thrust at all). Standing on the pad refuels. A
+empty tank the engine is dead (no thrust at all). The hover engine (fire) burns
+FUEL_BURN a frame, a sideways push (stick held) a quarter of that. Both throw out
+particles (lander_plume.py). Standing on the pad refuels. A
 landing scores points, once per flight, when the craft went up high enough. Units:
     x, z     camera position, tiles in 8.16 (the 8.8 part is camx / camz)
     vx, vz   tiles / 65536 per frame
@@ -15,6 +17,7 @@ The camera follows the craft, but never goes below CAMFLOOR; nearer the ground t
 craft moves down on the screen instead.
 """
 import lander as L
+import lander_plume as PL
 import lander_ship as SH
 
 R = L.R
@@ -28,7 +31,9 @@ ALT_MAX = 175                   # ceiling
 CAMFLOOR = 140                  # lowest camera height
 LAND_VY, LAND_VH, LAND_TILT = 200, 600, 6       # soft enough to land
 CRASH_FRAMES = 75
-FUEL_MAX, FUEL_BURN, REFUEL = 2560, 5, 16       # per frame; the tank shows fuel >> 5 pixels
+FUEL_MAX, FUEL_BURN, REFUEL = 20480, 20, 128    # burn and refuel per frame; the tank shows fuel >> 8 pixels
+SIDE_BURN = FUEL_BURN // 4      # while the stick pushes the craft sideways
+EMIT_HOVER, EMIT_SIDE, HOVER_VY = 2, 1, 4       # particles a frame; their downward speed
 ARM_HEIGHT = 30                 # a landing counts after being this high above the ground
 LAND_SCORE = 100
 FLYING, LANDED, CRASHED = 0, 1, 2
@@ -42,7 +47,8 @@ STARTALT = (L.PADH + GEAR) * 256
 
 def fly_start():
     return {"x": STARTX << 8, "z": STARTZ << 8, "alt": STARTALT, "vx": 0, "vz": 0, "vy": 0,
-            "yaw": 0, "tilt": 0, "mode": LANDED, "timer": 0, "fuel": FUEL_MAX, "score": 0, "armed": 0}
+            "yaw": 0, "tilt": 0, "mode": LANDED, "timer": 0, "fuel": FUEL_MAX, "score": 0, "armed": 0,
+            "plume": PL.EMPTY, "rng": PL.SEED}
 
 
 def cam_x(s):
@@ -68,13 +74,21 @@ def _engine(s, joy):
     """One frame of the velocities and the position."""
     x1, _, z1 = SH.matrix(s["yaw"], s["tilt"])[1]       # the craft's "down"
     fire = joy & L.JOY_FIRE
+    emit = vyb = exv = 0                        # exhaust: particles, their speed down and sideways
     if s["fuel"] > 0:                           # an empty tank: no thrust at all
+        burn = 0
         if fire or s["mode"] == FLYING:         # standing on the ground, tilting does not slide
             s["vx"] += (-x1 * THRUST_SIDE) >> 6
             s["vz"] += (-z1 * THRUST_SIDE) >> 6
+            exv = x1 >> 4                       # the exhaust goes the other way than the push
+            vyb = (-z1) >> 5                    # forward: towards the camera, which is down the screen
+            if joy & 15:
+                burn, emit = SIDE_BURN, EMIT_SIDE
         if fire:
             s["vy"] += THRUST_UP
-            s["fuel"] = max(0, s["fuel"] - FUEL_BURN)
+            burn += FUEL_BURN
+            emit, vyb = EMIT_HOVER, vyb + HOVER_VY
+        s["fuel"] = max(0, s["fuel"] - burn)
     s["vy"] -= GRAVITY
     for k in ("vx", "vz", "vy"):
         assert -8192 <= s[k] < 8192             # the 6502 takes v >> 6 from one byte
@@ -85,6 +99,7 @@ def _engine(s, joy):
     if s["alt"] >= ALT_MAX * 256:
         s["alt"], s["vy"] = ALT_MAX * 256, 0
     assert s["alt"] >= 0
+    return emit, vyb, exv
 
 
 def ground_height(s):
@@ -125,15 +140,19 @@ def _contact(s):
 def fly_step(state, joy):
     """State after one frame with the joystick bits joy."""
     s = dict(state)
+    exhaust, fresh = (0, 0, 0), False
     if s["mode"] == CRASHED:
         s["timer"] -= 1
         if s["timer"] == 0:
             s = dict(fly_start(), score=s["score"])     # try again from the pad, with a full tank
+            fresh = True
         else:
             s["yaw"] = (s["yaw"] + 16) & 255    # tumble
     else:
         _steer(s, joy)
-        _engine(s, joy)
+        exhaust = _engine(s, joy)
+    if not fresh:
+        s["plume"], s["rng"] = PL.step(s["plume"], s["rng"], *exhaust)
     _contact(s)
     return s
 

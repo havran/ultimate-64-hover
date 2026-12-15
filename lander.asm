@@ -129,6 +129,7 @@ joyval  = $cc           ; this frame's pressed directions, 1 bits
 .if FLY
         jsr fly_start
         jsr panel_init
+        jsr plume_init
 .fi
 
 main_loop
@@ -149,6 +150,7 @@ main_loop
         jsr craft_draw
 .fi
 .if FLY
+        jsr plume_draw
         jsr panel_draw
 .fi
 .if COUNTER
@@ -896,11 +898,12 @@ scryhi  .fill NPOINTS
         .cerror GEN_TILESX != TILESX || GEN_TILESZ != TILESZ, "run gen_lander.py with the same grid size"
         .cerror * > $4000, "code and data overlap the screen at $4000"
 .if CRAFT
-        * = $4500               ; above the sprites of buffer A, below its bitmap
+        * = $4600               ; above the sprites of buffer A, below its bitmap
         .include "craft.asm"
 .if FLY
         .include "fly.asm"
         .include "panel.asm"
+        .include "plume.asm"
 .fi
         .cerror * > $6000, "the craft code overlaps the bitmap at $6000"
 .fi

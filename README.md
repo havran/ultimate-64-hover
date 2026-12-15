@@ -582,10 +582,17 @@ Stage 4 of `PLAN_LANDER.md`. Spec `ref/lander_panel.py`, code `panel.asm`.
   rows 20 to 24), so it needs no raster split and is double buffered like the picture.
   Text is a 3 x 5 font in multicolor pixels, one glyph per cell, always pixel value `%10`:
   the colour is the low nibble of the cell's screen RAM and can change every frame.
-- **FUEL** bar (20 cells, 80 pixels): green, then yellow, then red. Fire burns fuel
-  (2560 units, 5 per frame: about 10 s of fire). With an empty tank the engine is dead,
-  no thrust at all. Standing on the pad refuels (16 per frame). A new start after a
-  crash has a full tank.
+- **FUEL** bar (20 cells, 80 pixels): green, then yellow, then red. The tank holds 20480
+  units. Fire (hover) burns 20 a frame, about 20 s of fire; pushing the craft sideways
+  with the stick burns a quarter of that, 5 a frame, and the two add up. With an empty
+  tank the engine is dead, no thrust at all. Standing on the pad refuels (128 a frame,
+  about 3 s). A new start after a crash has a full tank.
+- **Exhaust** (`ref/lander_plume.py`, `plume.asm`): little dots fly out of the underside,
+  drawn into sprites 4 to 7 behind the craft (a second 2 x 2 canvas, 14 lines lower, so
+  the dots can fall below the craft). Hover throws 2 dots a frame straight down, a
+  sideways push 1 dot a frame the other way; they live 12 frames and go white, yellow,
+  dark grey. They come from an 8 bit LFSR, so the 6502 and the reference make the same
+  dots. The craft code now starts at `$4600`; `$4500` holds the dots' sprite data.
 - **ALT** is the height above the ground in world units (0 to 175).
 - **HSP** is the faster of the two horizontal speeds / 8, **VSP** the vertical speed / 4
   with an arrow; both turn red when the craft is too fast to land (HSP over 75, falling
@@ -593,17 +600,20 @@ Stage 4 of `PLAN_LANDER.md`. Spec `ref/lander_panel.py`, code `panel.asm`.
 - **SCORE**: 100 points for each landing on the pad, once per flight, and only when the
   craft went at least 30 units above the ground (a small hop does not count). A crash
   keeps the score. It wraps at 100000.
-- Cost: 22 k cycles per frame more than without the panel (py65 average 709 480 against
-  687 180, worst frame 776 104 against 764 567). That is 62 % of a PAL frame at 64 MHz
-  and 82 % at 48 MHz in the worst frame (estimates, no badlines or sprite fetches).
-- `run_fly_test.py` (py65): 1707 frames exact, now with the panel's bitmap and screen
-  RAM, 5 landings, 9 crashes, refuelling, an empty tank, the score and its wrap. The
-  self test breaks gravity, steering, fuel burn and one font pixel and sees each.
-  VICE `--fly`: 0 wrong pixels in frames 1, 40 and 90 including the panel. Real Ultimate
-  64-II (`$8F`): 50 frames/s synced, 83 free running; the panel in both buffers (bitmap
-  and screen RAM) read through the API equals the reference, and the fuel falls while
-  fire is held. The red and green numbers have not been seen in motion on the real
-  screen (only in VICE).
+- Cost: the panel adds 22 k cycles per frame, the exhaust 5 k (py65 average 714 994
+  against 687 180 without both, worst frame 780 097 against 764 567). That is 62 % of a
+  PAL frame at 64 MHz and 83 % at 48 MHz in the worst frame (estimates, no badlines or
+  sprite fetches).
+- `run_fly_test.py` (py65): 1724 frames exact, with the panel's bitmap and screen RAM,
+  the exhaust particles and their sprite bytes, 5 landings, 9 crashes, refuelling, an
+  empty tank, the fuel cost of hover and of a sideways push, the score and its wrap. The
+  self test breaks gravity, steering, fuel burn, one font pixel and the exhaust and sees
+  each. VICE `--fly`: 0 wrong pixels in frames 1, 40 and 90 including panel and exhaust.
+  Real Ultimate 64-II (`$8F`): 50 frames/s synced, 83 free running; the panel in both
+  buffers read through the API equals the reference; fuel falls 1015 a second under fire
+  and 254 a second with the stick only (want about 1000 and 250); the exhaust has 24
+  dots alive under fire and none a second after the engine stops. The red and green
+  numbers and the look of the dots have not been seen in motion on the real screen.
 
 ## Notes
 

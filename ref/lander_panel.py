@@ -92,7 +92,7 @@ def panel(s):
 
     for cell, glyph in static_labels():
         put(cell, glyph, LABEL_BYTE)
-    fill = s["fuel"] >> 5
+    fill = s["fuel"] >> 8
     colour = GREEN if fill >= BAR_FILL[0] else YELLOW if fill >= BAR_FILL[1] else RED
     for i in range(BAR_CELLS):
         put(BAR_CELL + i, BAR0 + max(0, min(4, fill - 4 * i)), colour)

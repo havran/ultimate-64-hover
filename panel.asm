@@ -162,19 +162,7 @@ panel_draw
         sec
         sbc #$20
         sta pscr
-        ; fuel bar: fuel >> 5 pixels
-        lda f_fuel+1
-        asl a
-        asl a
-        asl a
-        sta pfill
-        lda f_fuel
-        lsr a
-        lsr a
-        lsr a
-        lsr a
-        lsr a
-        ora pfill
+        lda f_fuel+1            ; fuel bar: fuel >> 8 pixels
         sta pfill
         lda #PB_RED
         ldx pfill

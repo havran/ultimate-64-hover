@@ -48,9 +48,11 @@ fly_restart                     ; after a crash the score stays
         sta f_fuel+1
         lda #LANDED
         sta f_mode
-        rts
+        jmp plume_clear
 
 fly_step
+        lda #0                  ; no exhaust unless the engine works
+        sta f_emit
         lda #$ff                ; port A all high: the joystick pulls lines low
         sta $dc00
         lda $dc00
@@ -67,16 +69,19 @@ fly_step
         clc
         adc #16
         sta c_yaw
-        rts
+        jmp plume_step
 falive  jsr craft_steer
         lda f_fuel              ; an empty tank: no thrust at all
         ora f_fuel+1
-        beq fnothrust
+        bne fpower
+        jmp fnothrust
+fpower
         lda f_mode              ; sideways thrust: always in the air, on the ground only with fire
         beq fsidethrust         ; FLYING
         lda joyval
         and #16
-        beq fnothrust
+        bne fsidethrust
+        jmp fnothrust
 fsidethrust
         jsr craft_matrix        ; column 1 is the craft's "down"
         lda m_x1
@@ -87,23 +92,43 @@ fsidethrust
         jsr fside
         ldx #f_vz - f_vel
         jsr fadd
+        lda m_x1                ; the exhaust goes the other way than the push: x1 >> 4
+        .for i in range(4)
+        cmp #$80
+        ror a
+        .next
+        sta f_exv
+        lda m_z1                ; forward is towards the camera, down the screen: -z1 >> 5
+        eor #$ff
+        clc
+        adc #1
+        .for i in range(5)
+        cmp #$80
+        ror a
+        .next
+        sta f_vyb
+        lda joyval              ; the stick pushes: a quarter of the fuel and one particle
+        and #15
+        beq fnostick
+        lda #F_EMITS
+        sta f_emit
+        lda #F_SIDEBURN
+        jsr fuel_sub
+fnostick
         lda joyval              ; fire: up
         and #16
         beq fnothrust
         lda #F_UP
         ldx #f_vy - f_vel
         jsr fadd
-fburn   lda f_fuel              ; burn fuel
-        sec
-        sbc #F_BURN
-        sta f_fuel
-        lda f_fuel+1
-        sbc #0
-        sta f_fuel+1
-        bcs fnothrust
-        lda #0
-        sta f_fuel
-        sta f_fuel+1
+        lda #F_EMITH
+        sta f_emit
+        lda f_vyb
+        clc
+        adc #F_HVY
+        sta f_vyb
+fburn   lda #F_BURN
+        jsr fuel_sub
 fnothrust
         lda f_vy
         sec
@@ -179,6 +204,22 @@ fdrag   lda f_vel,x
         sta f_alt
         sta f_vy
         sta f_vy+1
++       jmp plume_step
+
+; fuel -= A, not below 0
+fuel_sub
+        sta c_tmp
+        lda f_fuel
+        sec
+        sbc c_tmp
+        sta f_fuel
+        lda f_fuel+1
+        sbc #0
+        sta f_fuel+1
+        bcs +
+        lda #0
+        sta f_fuel
+        sta f_fuel+1
 +       rts
 
 ; matrix element A -> floor(-A * F_SIDE / 64) as a signed byte
@@ -389,6 +430,14 @@ craft_show
         adc #21
         sta $d005
         sta $d007
+        lda c_spry              ; the exhaust, PL_DY lines lower
+        clc
+        adc #PL_DY
+        sta $d009
+        sta $d00b
+        adc #21
+        sta $d00d
+        sta $d00f
         ldx #0                  ; colours: normal, or flashing after a crash
         lda f_mode
         cmp #CRASHED

@@ -300,10 +300,17 @@ def sprite_y(below=BELOW):
     return 50 + 2 * L.CY + centre_line(below) - CVY
 
 
-def screen_image(img, screen, yaw, tilt, below=BELOW):
+def screen_image(img, screen, yaw, tilt, below=BELOW, plume=None):
     """VIC colour of every pixel of the 320 x 200 screen: bitmap with the sprites over it."""
     land = L.colour_image(img, screen)
     out = [[land[y // 2][x // 2] for x in range(320)] for y in range(200)]
+    if plume:                                   # (canvas, line of its top, colours): behind the craft
+        canvas, top, colours = plume
+        for y, row in enumerate(canvas):
+            for x, v in enumerate(row):
+                if v:
+                    sx, sy = SPRITE_X - 24 + 2 * x, top - 50 + y
+                    out[sy][sx] = out[sy][sx + 1] = colours[v]
     for y, row in enumerate(sprite_canvas(yaw, tilt, below)):
         for x, v in enumerate(row):
             if v:

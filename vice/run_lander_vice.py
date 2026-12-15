@@ -162,7 +162,11 @@ def main():
             img, cls, _ = L.render(n)
         screen = L.cells(cls) if cells else [0 if i >= 1000 - 40 * L.CUTROWS else L.CELL[L.LAND] for i in range(1000)]
         if craft:
-            want = SH.screen_image(img, screen, cam["yaw"], cam["tilt"], below if fly else SH.BELOW)
+            plume = None
+            if fly:
+                import lander_plume as PL
+                plume = (PL.canvas(cam["plume"]), PL.sprite_y(below), PL.colours())
+            want = SH.screen_image(img, screen, cam["yaw"], cam["tilt"], below if fly else SH.BELOW, plume)
             if fly:
                 import lander_panel as PN
                 PN.paint(want, *PN.panel(cam))

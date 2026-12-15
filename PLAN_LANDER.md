@@ -40,6 +40,8 @@ Etapa 4 je hotová (py65, VICE, Ultimate cez API): panel v odrezaných riadkoch 
 v bitmape (palivo ako pruh, výška nad zemou, vodorovná a zvislá rýchlosť, skóre), palivo
 sa spaľuje ťahom a dopĺňa na ploche, skóre dáva pristátie po lete aspoň 30 jednotiek
 vysoko. Rastrový delič netreba. Spec v `ref/lander_panel.py`, kód v `panel.asm`.
+Neskôr: hover spaľuje 20 jednotiek za snímku z 20480 (asi 20 s), bočný ťah štvrtinu,
+a za loďou lietajú výfukové bodky (sprajty 4 až 7, `ref/lander_plume.py`, `plume.asm`).
 
 ## Kľúčové rozhodnutie: kamera sa neotáča
 
