@@ -20,6 +20,7 @@
 ;   STOPAT=n   freeze after showing frame n (VICE screenshot check)
 ;   SHOWFPS=0|1 counter in the corner (default on, off with TEST)
 ;   FREERUN=1  start without waiting for the display (SPACE toggles)
+;   BOOT=0|1   the start screen: what machine, is the turbo on (default on with FLY)
 ;   TURBO=v    value for the Ultimate speed register $d031, 0 = leave it alone
 ; Symbols are not case sensitive in 64tass: keep names distinct from lander.inc.
 
@@ -35,6 +36,7 @@ CLEAR   = 1
 JOY     = 0
 CRAFT   = 0
 FLY     = 0
+BOOT    = FLY && !TEST      ; the start screen (boot.asm)
         .endweak
         .cerror FLY && !CRAFT, "flying needs the craft"
         .cerror CRAFT && !JOY, "the craft needs the joystick camera"
@@ -913,4 +915,9 @@ scryhi  .fill NPOINTS
 .if FLY
         * = $b000
         .include "radar.inc"            ; the packed map for the radar, 1 KB
+.if BOOT
+        * = $b400
+        .include "boot.asm"             ; start screen, runs once and is not needed again
+        .cerror * > $c000, "boot.asm runs into buffer B"
+.fi
 .fi

@@ -28,6 +28,13 @@ start   sei
         sta $fffb
         sta $ffff
 .if !TEST
+.if BOOT                        ; only the flying Lander has a start screen
+        lda #$2f                ; its code lives under BASIC: the CPU port direction as the KERNAL
+        sta $00                 ; leaves it (the stub ROMs of the VICE checks do not)
+        lda #$35
+        sta $01
+        jsr boot_screen
+.fi
         jsr vic_init
 .if TURBO != 0
         lda #TURBO              ; ignored on a stock C64

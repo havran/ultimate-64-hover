@@ -13,7 +13,8 @@ param(
     [int]$Seconds = 10,
     [switch]$NoPassword,
     [string]$EnvFile = "",
-    [switch]$KeepSettings
+    [switch]$KeepSettings,
+    [switch]$SkipBoot       # lander_fly: press the start screen's "go" for you (b_go in the .lbl)
 )
 $ErrorActionPreference = "Stop"
 $base = "http://$Ip/v1"
@@ -91,6 +92,17 @@ try {
     $reply = Invoke-RestMethod "$base/runners:run_prg" -Method Post -Headers $headers -InFile $Prg `
         -ContentType "application/octet-stream" -TimeoutSec 30
     Write-Log ("run_prg: " + ($reply | ConvertTo-Json -Compress))
+    if ($SkipBoot) {
+        # the start screen waits for SPACE, the joystick or fire; b_go = 1 ends it from outside
+        $labels = [IO.Path]::ChangeExtension($Prg, ".lbl")
+        $line = if (Test-Path -LiteralPath $labels) { Select-String -LiteralPath $labels -Pattern '^b_go\s*=\s*\$([0-9a-fA-F]+)' | Select-Object -First 1 }
+        if ($line) {
+            Start-Sleep -Seconds 1.5    # after the start screen has cleared it
+            $null = Invoke-RestMethod ("$base/machine:writemem?address={0}&data=01" -f $line.Matches[0].Groups[1].Value) -Method Put -Headers $headers -TimeoutSec 10
+            Write-Log "start screen skipped (b_go)"
+        }
+        else { Write-Log "no b_go in $labels, nothing to skip" }
+    }
     Start-Sleep -Seconds 5      # reset, DMA load and RUN
     Write-Log ('$D031 reads ${0:X2}' -f (Get-Byte "D031"))
 

@@ -74,6 +74,23 @@ nie na zápis bajtov. Ďalšie kroky, ak bude treba miesto pre loď a objekty:
 2. Lacnejšia príprava krátkych riadkov (1 až 2 bajty).
 3. Mazať len to, čo nová snímka neprekryje (dnes ~6 % času).
 
+## Záverečné odporúčanie: 25 snímok/s (PAL) a 30 snímok/s (NTSC)
+
+Ak by na konci chýbal čas (hlavne pri 48 MHz alebo s viac objektmi), najlacnejšie
+zrýchlenie je vykresľovať len každý druhý vblank. Nie je to hotové, ide o odporúčanie:
+
+- **Prečo nie 24:** 24 nedelí 50 ani 60, každá niekoľkátá snímka by sa zdvojila a trhala.
+  Každý druhý vblank dá 25 (PAL a SECAM, 50 Hz) a 30 (NTSC, 60 Hz), obe plynulé.
+- **Čas:** rozpočet snímky sa zdvojnásobí. Najhoršia snímka je 790 011 cyklov (py65, 1 MHz,
+  bez badlines), čo je odhadom 42 % snímky pri 25 Hz na 48 MHz (dnes 84 % pri 50 Hz).
+- **Fyzika v reálnom čase:** gravitácia, ťah, odpor, spotreba paliva a častice výfuku sú
+  dnes na snímku. Pri 25 Hz by sa všetko spomalilo na polovicu a v NTSC by sa to líšilo od
+  PAL, preto treba konštanty prepočítať na krok času (1/25 s a 1/30 s): referencia
+  (`ref/lander_fly.py`, `ref/lander_plume.py`) a testy parametrické podľa normy.
+- **Kde:** `wait_flip` počká na dva vblank namiesto jedného (`vbl` už počíta IRQ na riadku
+  251), úvodná obrazovka už pozná normu (`b_pal`).
+- **Neoverené:** ako to vyzerá a ovláda sa pri 25 Hz na stroji.
+
 ## Otvorené otázky
 
 - Ovládanie: joystick (otáčanie + ťah), alebo myš ako v niektorých hrách žánru?

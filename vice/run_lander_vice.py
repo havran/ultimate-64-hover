@@ -62,7 +62,7 @@ def build(name, n, cells, joy=False, craft=False, fly=False):
     lbl = prg[:-4] + ".lbl"
     subprocess.run([LT.ASM, "-a", "-q", "lander.asm", "-o", prg, "-l", lbl, "-D", "SHOWFPS=0",
                     "-D", "TILESX=%d" % L.TILESX, "-D", "TILESZ=%d" % L.TILESZ,
-                    "-D", "JOY=%d" % joy, "-D", "CRAFT=%d" % craft, "-D", "FLY=%d" % fly, "-D", "CELLS=%d" % cells, "-D", "STARTFRAME=%d" % start, "-D", "STOPAT=%d" % n],
+                    "-D", "JOY=%d" % joy, "-D", "CRAFT=%d" % craft, "-D", "FLY=%d" % fly, "-D", "BOOT=0", "-D", "CELLS=%d" % cells, "-D", "STARTFRAME=%d" % start, "-D", "STOPAT=%d" % n],
                    cwd=ROOT, check=True)
     labels = {}
     for line in open(lbl):

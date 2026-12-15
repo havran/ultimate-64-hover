@@ -583,10 +583,29 @@ Stage 4 of `PLAN_LANDER.md`. Spec `ref/lander_panel.py`, code `panel.asm`.
   Text is a 3 x 5 font in multicolor pixels, one glyph per cell, always pixel value `%10`:
   the colour is the low nibble of the cell's screen RAM and can change every frame.
 - **FUEL** bar (16 cells, 64 pixels): green, then yellow, then red. The tank holds 16384
-  units. Fire (hover) burns 8 a frame, about 41 s of fire; pushing the craft sideways
-  with the stick burns 4 a frame, and the two add up. With an empty tank the engine is
-  dead, no thrust at all. Standing on the pad refuels (128 a frame, about 2.5 s). A new
-  start after a crash has a full tank.
+  units. Fire (hover) burns 4 a frame, about 82 s of fire at 50 frames/s; pushing the craft
+  sideways with the stick burns 2 a frame, and the two add up. With an empty tank the
+  engine is dead, no thrust at all. Standing on the pad refuels (128 a frame, about 2.5 s).
+  A new start after a crash has a full tank.
+- **Start screen** (`boot.asm`, `ref/lander_boot.py`, `-D BOOT=0` leaves it out; only
+  `lander_fly.prg` has it): a text screen like a BIOS before the game. It measures the
+  CPU clock with CIA 2 timer A (a loop of known length, timer ticks are the real 1 MHz),
+  once with the turbo off and once with `TURBO` set, and prints video standard, both
+  clocks, whether the turbo registers answer, the machine class and "turbo on and working"
+  or why not. Classes: Ultimate 64-II (turbo max 64) from 56 MHz, Ultimate 64 (turbo
+  max 48) from 40 MHz, a slower turbo, registers found but no speedup, a fast CPU with a
+  fixed speed, and "stock C64 or emulator" (those two cannot be told apart). It stays
+  until SPACE, any joystick direction or fire (no time limit). Measured on the Ultimate
+  64-II: right after a start through the REST API (`run_prg`, which resets the machine)
+  the CPU stays at 1 MHz for about 2.8 s and only then the turbo takes effect, so while
+  the registers answer without a speedup it measures again every half second (up to 12
+  times) and updates the screen. `run_ultimate.ps1 -SkipBoot` ends it from outside
+  (`b_go`) for the frame measurement. Tests: `run_boot_test.py` (py65, 1662 measurements
+  exact against the reference, all 6 machines, self test sees 3 breaks); VICE (PAL and
+  NTSC): 50081 ticks (the model says 50080), "stock c64 or emulator", screen equals the
+  reference; Ultimate 64-II: 62.0 MHz measured, "ultimate 64-ii (turbo max 64)", screen
+  equals the reference. Not tried: an original Ultimate 64 (48 MHz), NTSC on the machine,
+  a real stock C64.
 - **Radar** (`ref/lander_radar.py`, `radar.asm`): a window of the tile map around the
   craft in the right eight cells of the panel (64 x 40 pixels; one tile is 2 x 2 pixels,
   so the window is 32 x 20 tiles, far is up and the window never turns). Sea blue, land

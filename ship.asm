@@ -20,6 +20,7 @@ TEST    = 0
 STOPAT  = -1
 TURBO   = $8f
 NOBJ    = 3
+BOOT    = 0
 COLOR   = 1
 VIEWER  = 0
 MODEL   = 0
