@@ -23,6 +23,9 @@ FIELDS = (("x", None), ("z", None), ("alt", "f_alt"), ("vx", "f_vx"), ("vz", "f_
           ("yaw", "c_yaw"), ("tilt", "c_tilt"), ("mode", "f_mode"), ("timer", "f_timer"))
 
 
+HIDDEN = [0]        # frames in which the craft was partly hidden (per process)
+
+
 def build(name):
     return CT.build(name, FLY=1)
 
@@ -97,7 +100,10 @@ def check(m, s, n):
     for a in LT.SCREENS:
         if list(mem[a:a + 1000]) != m.screens[a]:
             raise AssertionError("frame %d: screen RAM $%04x differs" % (n, a))
-    want_s = SH.sprite_bytes(SH.sprite_canvas(s["yaw"], s["tilt"], below))
+    canvas = SH.sprite_canvas(s["yaw"], s["tilt"], below, SH.cover)
+    if canvas != SH.sprite_canvas(s["yaw"], s["tilt"], below):
+        HIDDEN[0] += 1                                  # something nearer hides part of the craft
+    want_s = SH.sprite_bytes(canvas)
     base = ((mem[T.BACKHI] & 0x80) | 0x45) << 8         # the exhaust, sprites 4 to 7
     if bytes(mem[base:base + 256]) != SH.sprite_bytes(PL.canvas(s["plume"])):
         raise AssertionError("frame %d: exhaust sprites differ (%d particles)"
@@ -123,13 +129,16 @@ class Flight:
         self.cycles, self.events, self.yaws, self.belows = [], [], set(), set()
         self.top = 0
         self.pad_marks = set()
+        self.steps = 1                  # physics ticks per picture, or a function of the frame number
 
     def run(self, joy, frames, until=None):
         """joy: bits, or a function of the state. Stops early when until(state) holds."""
         for _ in range(frames):
             bits = joy(self.s) if callable(joy) else joy
+            n = self.steps(self.n) if callable(self.steps) else self.steps
+            self.m.mem[self.m.labels["nsteps"]] = n
             self.cycles.append(JT.run_frame(self.m, bits))
-            before, self.s = self.s["mode"], F.fly_step(self.s, bits)
+            before, self.s = self.s["mode"], F.fly_ticks(self.s, bits, n)
             check(self.m, self.s, self.n)
             if self.s["mode"] != before:
                 self.events.append((self.n, before, self.s["mode"]))
@@ -159,12 +168,15 @@ class Flight:
                                                                             self.n, self.s)
 
 
-def scripted(machine):
-    f = Flight(machine)
-    brake = lambda s: FIRE if s["vy"] < -120 else 0
-    landed = lambda s: s["mode"] == F.LANDED
-    crashed = lambda s: s["mode"] == F.CRASHED
+def _lambdas():
+    return (lambda s: FIRE if s["vy"] < -120 else 0,
+            lambda s: s["mode"] == F.LANDED,
+            lambda s: s["mode"] == F.CRASHED)
 
+
+def seg_ground(f):
+    """The pad, take-off, two hops and the score."""
+    brake, landed, crashed = _lambdas()
     f.run(0, 8)
     f.expect(F.LANDED, "standing on the pad")
     xz = (f.s["x"], f.s["z"])
@@ -183,6 +195,11 @@ def scripted(machine):
     f.run(brake, 200, until=landed)
     f.expect(F.LANDED, "low hop")
     assert f.s["score"] == F.LAND_SCORE, "scored for a low hop"
+
+
+def seg_fuel(f):
+    """Refuelling on the pad, then every direction of the stick with fire."""
+    f.run(0, 3)
     f.place(fuel=1000)                                  # refuelling on the pad, up to the top
     f.run(0, 5)
     assert f.s["fuel"] == 1000 + 5 * F.REFUEL
@@ -193,13 +210,24 @@ def scripted(machine):
     for d in (UP, UP | RIGHT, RIGHT, DOWN | RIGHT, DOWN, DOWN | LEFT, LEFT, UP | LEFT, UP):
         f.run(FIRE | d, 10)
         f.run(d, 5)
-    f.run(FIRE, 130)                                    # to the ceiling
+
+
+def seg_ceiling(f):
+    """Up to the ceiling, then the fall from there."""
+    brake, landed, crashed = _lambdas()
+    f.run(0, 3)
+    f.place(alt=170 * 256, vx=0, vz=0, vy=0, mode=F.FLYING, timer=0)
+    f.run(FIRE, 150, until=lambda s: s["alt"] == F.ALT_MAX * 256)
     assert f.top == F.ALT_MAX, "no ceiling"
     f.run(0, 250, until=crashed)                        # fall from there
     f.expect(F.CRASHED, "falling")
     f.run(FIRE | UP, F.CRASH_FRAMES)                    # the stick does nothing now
     f.expect(F.LANDED, "start again")
 
+
+def seg_air(f):
+    """Sideways thrust, the cost of the pushes, soft touches, the score wrapping, an empty tank."""
+    brake, landed, crashed = _lambdas()
     f.over_pad(40 * 256)
     f.run(UP, 20)                                       # in the air the stick alone flies it
     assert f.s["vz"] > 500 and f.s["vy"] < 0, "no sideways thrust without fire"
@@ -224,6 +252,10 @@ def scripted(machine):
     f.run(FIRE, F.CRASH_FRAMES)
     f.expect(F.LANDED, "start again")
     assert f.s["fuel"] == F.FUEL_MAX, "a new start has a full tank"
+
+
+def seg_touch(f):
+    """Every wrong way to touch down on the pad."""
     f.over_pad(128, vy=-150, score=700, armed=1)
     f.run(0, 3)
     f.over_pad(128, vy=-300, score=700, armed=1)        # a crash keeps the score
@@ -247,8 +279,12 @@ def scripted(machine):
     f.run(RIGHT, 2)
     f.expect(F.CRASHED, "tilted")
     f.run(0, F.CRASH_FRAMES)
-    if OB.ENABLED:
-        object_hits(f)
+
+
+def seg_terrain(f):
+    """Hills, the sea, the radar's pad dot all round the pad, the wrap of the map."""
+    brake, landed, crashed = _lambdas()
+    f.run(0, 3)
     for name, want in (("hills", lambda g: g >= 70), ("sea", lambda g: g == 0)):
         x, z = high_or_low(want)
         f.place(x=x << 8 | 77, z=z << 8 | 200, alt=(SH.ground(x, z, 0, SH.SHIPZ) + F.GEAR) * 256 + 400,
@@ -267,7 +303,6 @@ def scripted(machine):
     f.place(x=(40 << 8), z=(40 << 8), alt=120 * 256, vx=-4000, vz=-4000, vy=0, mode=F.FLYING,
             yaw=160, tilt=16)
     f.run(FIRE | DOWN | LEFT, 30)
-    return f
 
 
 def object_tile(kind):
@@ -278,10 +313,11 @@ def object_tile(kind):
     raise AssertionError("no object of kind %d" % kind)
 
 
-def object_hits(f):
+def object_hits(f, kinds=None):
     """Flying into the objects: inside the footprint the floor is the object's top, at its
     edge and just outside it is the ground. Every kind, both edges of both axes."""
-    for kind in OB.ALL:
+    f.run(0, 3)
+    for kind in kinds or OB.ALL:
         tx, tz = object_tile(kind)
         m, h = OB.margin(kind), OB.SPEC[kind]["height"]
 
@@ -311,6 +347,57 @@ def object_hits(f):
         f.expect(F.CRASHED, "kind %d, falling on the roof" % kind)
 
 
+def tick_flights(f):
+    """Several physics ticks per picture (nsteps 1 to 4): in the air, landing, crashing into the
+    ground and a hill and an object, the restart in the middle of a picture, the exhaust."""
+    pattern = (2, 2, 1, 3, 4, 0, 2, 0, 0, 1)
+    f.steps = lambda n: pattern[n % len(pattern)]
+    f.over_pad(0, fuel=F.FUEL_MAX)
+    f.run(FIRE, 40)                                     # take off, 2.1 ticks a picture
+    f.run(FIRE | UP | RIGHT, 30)
+    f.run(UP, 20)
+    f.run(0, 15)
+    f.steps = 4
+    f.over_pad(128, vy=-150)
+    f.run(0, 3)
+    f.expect(F.LANDED, "soft touch, four ticks")        # landed in the first tick, three more on the pad
+    f.over_pad(128, vy=-300)
+    f.run(0, 2)
+    f.expect(F.CRASHED, "hard touch, four ticks")
+    f.run(0, F.CRASH_FRAMES // 4 + 3)                   # the timer runs out in the middle of a picture
+    f.expect(F.LANDED, "start again, four ticks")
+    f.steps = 3
+    f.over_pad(40 * 256)
+    f.run(FIRE | LEFT, 12)
+    f.run(0, 200, until=lambda s: s["mode"] == F.CRASHED)
+    f.expect(F.CRASHED, "falling, three ticks")
+    f.run(FIRE, 40, until=lambda s: s["mode"] == F.LANDED)
+    if OB.ENABLED:
+        tx, tz = object_tile(OB.TALL)
+        x = ((tx * L.T + 16) * 8) & 0xFFFF
+        z = ((tz * L.T + 16 - F.SHIPREL) * 8) & 0xFFFF
+        f.place(x=x << 8, z=z << 8, alt=170 * 256, vx=0, vz=0, vy=0, mode=F.FLYING, timer=0, yaw=0, tilt=0)
+        f.steps = 2
+        f.run(0, 80, until=lambda s: s["mode"] == F.CRASHED)
+        f.expect(F.CRASHED, "onto the tall tower, two ticks")
+    f.steps = 1
+
+
+def hide_scenes(f):
+    """The craft behind objects: for every kind with the object 1 to 3 tiles in front of the
+    craft, in two headings. (Some of these hide nothing: the object is too low or beside it.)"""
+    f.run(0, 3)
+    for kind in OB.ALL:
+        tx, tz = object_tile(kind)
+        for back in (-1, -2, -3):
+            for yaw in (0, 100):
+                x = ((tx * L.T + 16) * 8) & 0xFFFF
+                z = (((tz - back) * L.T + 16 - F.SHIPREL) * 8) & 0xFFFF
+                f.place(x=x << 8, z=z << 8, alt=(SH.ground(x, z, 0, SH.SHIPZ) + F.GEAR + 25) * 256,
+                        vx=0, vz=0, vy=0, mode=F.FLYING, timer=0, yaw=yaw, tilt=0)
+                f.run(0, 2)
+
+
 def high_or_low(want):
     import random
     rnd = random.Random(3)
@@ -320,59 +407,119 @@ def high_or_low(want):
             return x, z
 
 
-def selftest():
-    print("self test: broken gravity, steering, fuel burn, font, exhaust, radar map and object shades, expect mismatches")
-    for what, label, offset, old, new in (("gravity", "fnothrust", 5, F.GRAVITY, F.GRAVITY + 1),
-                                          ("steering", "c_dir", 1, 0, 128),
-                                          ("fuel burn", "fburn", 1, F.FUEL_BURN, F.FUEL_BURN + 1),
-                                          ("font", "p_font", 8 * 5 + 1, 0xA8, 0xA0),
-                                          ("exhaust", "p_jx", 1, 1, 2),
-                                          ("radar map", "rmap", 44 * 16 + 8, RD.RMAP[44 * 16 + 8],
-                                           RD.RMAP[44 * 16 + 8] ^ 0x30),
-                                          ("box shade", "fc_level", 0, OB.SPEC[OB.BOX]["front"], OB.SPEC[OB.BOX]["front"] + 1),
-                                          ("tree shade", "fc_level", 11, OB.SPEC[OB.TREE]["front"],
-                                           OB.SPEC[OB.TREE]["front"] + 1),
-                                          ("object height", "okh", OB.TALL, 128, 120),
-                                          ("object margin", "fo_wide", 1, 2, 3),
-                                          ("tall tower margin", "fo_m", -5, 8, 9)):
-        m = build("fly_broken")
-        a = m.labels[label] + offset
-        assert m.mem[a] == old, (what, m.mem[a])
-        m.mem[a] = new
-        try:
-            if what.startswith("object") or what.startswith("tall"):
-                object_hits(Flight(m))
-            else:
-                Flight(m).run(FIRE | UP, 20)
-        except AssertionError as e:
-            print("    %s detected: %s" % (what, str(e).splitlines()[0]))
-            continue
-        raise AssertionError("%s still passes: the test is vacuous" % what)
+def self_cases():
+    return (("gravity", "fnothrust", 5, F.GRAVITY, F.GRAVITY + 1),
+            ("steering", "c_dir", 1, 0, 128),
+            ("fuel burn", "fburn", 1, F.FUEL_BURN, F.FUEL_BURN + 1),
+            ("font", "p_font", 8 * 5 + 1, 0xA8, 0xA0),
+            ("exhaust", "p_jx", 1, 1, 2),
+            ("radar map", "rmap", 44 * 16 + 8, RD.RMAP[44 * 16 + 8], RD.RMAP[44 * 16 + 8] ^ 0x30),
+            ("box shade", "fc_level", 0, OB.SPEC[OB.BOX]["front"], OB.SPEC[OB.BOX]["front"] + 1),
+            ("tree shade", "fc_level", 11, OB.SPEC[OB.TREE]["front"], OB.SPEC[OB.TREE]["front"] + 1),
+            ("object height", "okh", OB.TALL, 128, 120),
+            ("object margin", "fo_wide", 1, 2, 3),
+            ("tall tower margin", "fo_m", -5, 8, 9),
+            ("ticks count", "fly_ticks", 5, 0xCA, 0xEA),
+            ("ticks contact", "fly_ticks", 20, 0x20, 0x2C),
+            ("cover keep", "ckeep", 15, 0, 1),
+            ("cover first", "mk_first", 1, 0x7F, 0xFF),
+            ("cover last", "mk_last", 3, 0xF0, 0xF8))
+
+
+def self_case(i):
+    """Break one byte of the program and fly: the comparison must fail. Returns the message."""
+    what, label, offset, old, new = self_cases()[i]
+    m = CT.LT.load("fly_test")
+    a = m.labels[label] + offset
+    assert m.mem[a] == old, (what, m.mem[a])
+    m.mem[a] = new
+    try:
+        if what.startswith("object") or what.startswith("tall"):
+            object_hits(Flight(m))
+        elif what.startswith("ticks"):
+            tick_flights(Flight(m))
+        elif what.startswith("cover"):
+            hide_scenes(Flight(m))
+        else:
+            Flight(m).run(FIRE | UP, 20)
+    except AssertionError as e:
+        return "    %s detected: %s" % (what, str(e).splitlines()[0])
+    raise AssertionError("%s still passes: the test is vacuous" % what)
+
+
+def segments():
+    jobs = {"ground": seg_ground, "fuel": seg_fuel, "ceiling": seg_ceiling, "air": seg_air,
+            "touch": seg_touch, "terrain": seg_terrain, "ticks": tick_flights, "hide": hide_scenes}
+    if OB.ENABLED:
+        for k in OB.ALL:
+            jobs["hits%d" % k] = lambda f, k=k: object_hits(f, [k])
+    return jobs
+
+
+def job(name):
+    """One independent piece of the test, in its own process: a fresh machine and flight."""
+    JT.setup()
+    if name.startswith("self"):
+        return {"message": self_case(int(name[4:]))}
+    f = Flight(CT.LT.load("fly_test"))
+    segments()[name](f)
+    return {"n": f.n, "events": f.events, "cycles": f.cycles, "yaws": sorted(f.yaws),
+            "belows": sorted(f.belows), "top": f.top, "pad_marks": sorted(f.pad_marks),
+            "seen": sorted(OB.SEEN), "hidden": HIDDEN[0]}
 
 
 def main():
+    import concurrent.futures
+    import os
+    import sys
+    workers = int(next((a[2:] for a in sys.argv[1:] if a.startswith("-j")), os.cpu_count() or 1))
     JT.setup()
-    f = scripted(build("fly_test"))
-    landings = sum(new == F.LANDED and old == F.FLYING for _, old, new in f.events)
-    crashes = sum(new == F.CRASHED for _, old, new in f.events)
-    restarts = sum(old == F.CRASHED for _, old, new in f.events)
-    assert landings >= 2 and crashes >= 7 and restarts >= 7 and len(f.yaws) == 32 and len(f.belows) > 20, \
-        "the flight does not cover enough: %s" % ((landings, crashes, restarts, len(f.yaws), len(f.belows)),)
-    print("%d frames exact; %d landings, %d crashes, %d new starts, %d headings, craft %d..%d below the camera"
-          % (f.n, landings, crashes, restarts, len(f.yaws), min(f.belows), max(f.belows)))
-    kinds = {k for k, _, _ in OB.SEEN}
-    foggy = {k for k, fog, _ in OB.SEEN if not fog}
-    faces = {(OB.SPEC[k]["shape"], len(t)) for k, _, t in OB.SEEN}
+    build("fly_test")                       # compile once; the workers only load it
+    first = ("ground", "ceiling", "fuel", "ticks", "hide")      # the longest pieces first
+    names = sorted(segments(), key=lambda n: n not in first) + ["self%d" % i for i in range(len(self_cases()))]
+    if workers > 1:
+        with concurrent.futures.ProcessPoolExecutor(workers) as pool:
+            results = dict(zip(names, pool.map(job, names)))
+    else:
+        results = {n: job(n) for n in names}
+    flights = [r for n, r in results.items() if not n.startswith("self")]
+    events = [e for r in flights for e in r["events"]]
+    yaws, belows, pad_marks, seen, cycles = set(), set(), set(), set(), []
+    for r in flights:
+        yaws |= set(r["yaws"])
+        belows |= set(r["belows"])
+        pad_marks |= {tuple(m) for m in r["pad_marks"]}
+        seen |= {(k, fog, tuple(t)) for k, fog, t in r["seen"]}
+        cycles += r["cycles"]
+    frames = sum(r["n"] for r in flights)
+    hidden = sum(r["hidden"] for r in flights)
+    assert hidden >= 10, "the craft was hidden in only %d frames: the test does not cover the cover" % hidden
+    landings = sum(new == F.LANDED and old == F.FLYING for _, old, new in events)
+    crashes = sum(new == F.CRASHED for _, old, new in events)
+    restarts = sum(old == F.CRASHED for _, old, new in events)
+    assert landings >= 2 and crashes >= 7 and restarts >= 7 and len(yaws) >= 32 and len(belows) > 20, \
+        "the flight does not cover enough: %s" % ((landings, crashes, restarts, len(yaws), len(belows)),)
+    print("%d frames exact in %d pieces; %d landings, %d crashes, %d new starts, %d headings, "
+          "craft %d..%d below the camera"
+          % (frames, len(flights), landings, crashes, restarts, len(yaws), min(belows), max(belows)))
+    kinds = {k for k, _, _ in seen}
+    foggy = {k for k, fog, _ in seen if not fog}
+    faces = {(OB.SPEC[k]["shape"], len(t)) for k, _, t in seen}
     assert set(OB.KINDS) <= kinds and len(foggy) >= 3 and \
         {(OB.BOXSHAPE, 2), (OB.BOXSHAPE, 3), (OB.PYRSHAPE, 2), (OB.PYRSHAPE, 3)} <= faces, \
-        "the flight does not cover the objects: %s" % sorted(OB.SEEN)
+        "the flight does not cover the objects: %s" % sorted(seen)
     print("objects: %d combinations of kind, fog and visible faces drawn; kinds %s, (shape, faces) %s"
-          % (len(OB.SEEN), sorted(kinds), sorted(faces)))
-    assert len(f.pad_marks) >= 7 and ("in", "in") in f.pad_marks, "radar not covered: %s" % sorted(f.pad_marks)
+          % (len(seen), sorted(kinds), sorted(faces)))
+    assert len(pad_marks) >= 7 and ("in", "in") in pad_marks, "radar not covered: %s" % sorted(pad_marks)
     print("radar: the pad was seen %d ways (inside, or on an edge/corner): %s"
-          % (len(f.pad_marks), ", ".join("%s/%s" % m for m in sorted(f.pad_marks))))
-    LT.report(f.cycles)
-    selftest()
+          % (len(pad_marks), ", ".join("%s/%s" % m for m in sorted(pad_marks))))
+    print("craft hidden behind something nearer (part of the sprite cut away) in %d frames" % hidden)
+    LT.report(cycles)
+    print("self test: broken gravity, steering, fuel burn, font, exhaust, radar map, object shades and"
+          " heights, margins, physics ticks; expect mismatches")
+    for n in names:
+        if n.startswith("self"):
+            print(results[n]["message"])
     print("OK")
 
 

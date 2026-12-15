@@ -702,6 +702,60 @@ Stage 4 of `PLAN_LANDER.md`. Spec `ref/lander_panel.py`, code `panel.asm`.
   flight test (about 61 frames/s at that speed, estimate) was not placed on the machine, and
   the poking itself was not separated out.
 
+## Lander: 25/30 or 50/60 pictures a second, the physics stays put
+
+- The physics (`fly_step` and the contact with the ground) runs once per **video frame** (50 Hz
+  PAL, 60 Hz NTSC). A picture that stays on screen for `pskip` video frames gets that many
+  ticks (`nsteps`, `fly_ticks` in `fly.asm`; the reference is `lander_fly.fly_ticks`: `fly_step`
+  applied `nsteps` times, the joystick read once per tick by the machine and constant in the
+  test). So the game runs at the same speed at 25/30 and at 50/60 pictures a second; only
+  the picture is coarser.
+- `wait_flip` (`lib/video.asm`) flips at line 251 of the `pskip`-th video frame after the last
+  flip (always at an interrupt, so no tearing) and sets `nsteps` to the video frames since
+  the last flip, clamped to 1..4. A render that overruns gets more ticks, so the speed
+  of the game holds even when the frame rate drops (before, everything slowed down).
+- **Default: 2 = 25 (PAL) or 30 (NTSC) pictures a second** (`PICFRAMES = 1 + FLY` in
+  `lander.asm`). **F1** toggles 25/30 and 50/60 while flying (`fs_f1` in `lib/fps.asm`). SPACE is
+  still the no-sync switch. NTSC runs the physics at 60 ticks a second, so the game is 20 %
+  faster than PAL (the usual convention, not compensated).
+- Tests (py65): `tick_flights` in `run_fly_test.py` flies with 1 to 4 ticks per picture (a fixed
+  pattern and fixed 3 and 4): taking off, landing in the first tick of a picture, a crash with
+  the restart in the middle of a picture, falling, and a crash into the tall tower, bit for bit
+  against the reference; the self test breaks the tick count and the contact in the extra ticks
+  and sees both. Not tested in VICE.
+- Ultimate 64-II (measured): 25.1 pictures a second synced with 2 (`nsteps` = 2), 50.0 with
+  `pskip` poked to 1 (`nsteps` = 1), and **50.2, 50.0, 50.5 physics ticks a second** (`f_blink`
+  counts ticks) at 2, 1, 2. The first F1 version had the wrong matrix position (port A bit 4,
+  port B bit 0) and did nothing; now port A bit 0, port B bit 4, and the user confirmed on
+  the machine that F1 switches.
+- No-sync mode (SPACE): `nsteps` may be 0 (the picture is ready before the next video frame).
+  Then the physics does nothing in that picture and the view is only redone (`craft_setup`), so the
+  game keeps 50/60 ticks a second at any frame rate. Measured on the Ultimate: 78.2 renders a
+  second with 50.1 ticks a second.
+
+## Lander: the craft hides behind what is nearer
+
+- The craft is a set of sprites, so it is always in front of the bitmap. To hide it behind
+  a tall object the sprite pixels are cut away where something nearer was drawn. "Nearer" =
+  drawn after the tile row of the craft's shadow (the tile rows are drawn far to near).
+- Reference: `scene.on_span` is called for each row of each polygon; `lander_ship.render_world`
+  sets it after the shadow is drawn and collects a cover plane (22 bitmap rows x 24 columns under
+  the craft's canvas, `SH.cover`); `sprite_canvas(..., cover)` zeroes those pixels (canvas row `y` is
+  bitmap row `r0 + ((y + parity) >> 1)`).
+- 6502 (`craft.asm`): `poly16.asm` calls `mark_cover` after each polygon filled while `mk_on` is
+  set (build switch `OCCLUDE = FLY`, off in the ship viewer and the panel); it ORs the span into
+  a 66 byte bit plane (`cover`). At the end of `craft_draw` `apply_cover` ANDs the sprite bytes with
+  `ckeep[nibble]`. The exhaust sprites (4 to 7) are not cut: the plume is still seen in front.
+- Tests (py65): `hide_scenes` puts the craft 1, 2 and 3 tiles behind each of the five object
+  kinds in two headings (63 frames, 22 with something hidden); the full run has the craft cut in 108
+  frames and asserts at least 10; the sprites match the reference byte for byte. The self test breaks
+  `ckeep`, `mk_first` and `mk_last` and sees all three. Full run: 2334 frames exact in 13
+  pieces, worst frame 1 007 872 cycles (990 251 before; py65 at 1 MHz). VICE `--fly`: frames 1,
+  40, 90: 0 wrong pixels (no frame there hides the craft, so this only shows nothing else broke).
+- Ultimate 64-II (measured, same six positions as above, free running): 63.6, 63.8, 64.1
+  frames/s in the three worst (64.0 before), 68.8 median (69.2), 77.8 cheapest (78.3), so the
+  cut costs about 0.6 %. The hidden craft was not looked at on the machine by me.
+
 ## Notes
 
 - Stage A was rewritten from the description in `CLAUDE.md`; the original sources

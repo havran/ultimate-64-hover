@@ -52,6 +52,25 @@ fly_restart                     ; after a crash the score stays
         sta f_mode
         jmp plume_clear
 
+; The physics runs once per video frame (50 or 60 a second). A picture that stays for
+; nsteps video frames (2 at 25/30 fps) gets nsteps ticks: every tick but the last is
+; fly_step and the contact with the ground, the last one is fly_step here and the contact
+; in craft_setup (ref/lander_fly.py: fly_step applied nsteps times).
+fly_ticks
+        ldx nsteps
+        beq ftdone              ; no video frame since the last picture (no sync): nothing moves
+        dex
+        bne +
+        jmp fly_step
++       stx f_left
+-       jsr fly_step
+        jsr cam_cells
+        jsr fly_contact
+        dec f_left
+        bne -
+        jmp fly_step
+ftdone  rts
+
 fly_step
         inc f_blink
         lda #0                  ; no exhaust unless the engine works
@@ -565,6 +584,8 @@ f_armed .byte 0
 f_ctx   .byte 0                 ; map column and row under the craft
 f_ctz   .byte 0
 f_blink .byte 0                 ; counts frames, for the blinking radar marks
+nsteps  .byte 1                 ; physics ticks for the next picture (wait_flip sets it: video frames since the last flip)
+f_left  .byte 0
 f_below .byte 0
 f_cfx   .byte 0                 ; position in the tile under the craft (OBJECTS)
 f_cfz   .byte 0

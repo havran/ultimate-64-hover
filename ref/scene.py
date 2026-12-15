@@ -218,6 +218,9 @@ def transform(angles, pos, model=None, cy=R.SCR_CY):
 
 # ---------------------------------------------------------------- rasterizer
 
+on_span = None      # if set: called as on_span(y, left, right) for every row of every polygon drawn
+
+
 def draw_poly(img, pts, level, spans=None, top=0, bottom=H):
     """Like raster.draw_poly, but vertices may lie outside the screen, and the side
     of an edge follows from its direction: a visible polygon runs clockwise on
@@ -249,6 +252,8 @@ def draw_poly(img, pts, level, spans=None, top=0, bottom=H):
             side[y] = max(0, min(W, x >> 8))
             x += slope
     for y in range(ymin, ymax):
+        if on_span is not None:
+            on_span(y, left[y], right[y])
         if spans is not None and left[y] < right[y]:
             first, last = spans.get(y // 4, (255, 0))
             spans[y // 4] = (min(first, left[y] // 4), max(last, (right[y] - 1) // 4))

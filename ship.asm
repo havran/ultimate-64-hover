@@ -19,6 +19,9 @@
 TEST    = 0
 STOPAT  = -1
 TURBO   = $8f
+FLY     = 0             ; the lander's flight (lib/fps.asm, lib/video.asm)
+OCCLUDE = 0             ; the lander's craft hiding (poly16.asm)
+PICFRAMES  = 1             ; video frames per picture
 NOBJ    = 3
 BOOT    = 0
 COLOR   = 1

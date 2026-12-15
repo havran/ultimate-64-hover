@@ -40,6 +40,8 @@ CRAFT   = 0
 FLY     = 0
 BOOT    = FLY && !TEST      ; the start screen (boot.asm)
 OBJECTS = FLY               ; boxes and pyramids on the ground (objects.asm)
+OCCLUDE = FLY               ; objects and land nearer than the craft hide it (craft.asm, cover)
+PICFRAMES  = 1 + FLY           ; video frames per picture: 2 = 25 (PAL) or 30 (NTSC) fps, F1 switches to 1
         .endweak
         .cerror FLY && !CRAFT, "flying needs the craft"
         .cerror CRAFT && !JOY, "the craft needs the joystick camera"
@@ -139,6 +141,10 @@ orow    = $fe           ; 2 bytes: object map row (OBJECTS=1)
         jsr radar_init
 .fi
 
+.if COUNTER && !TEST
+        lda vbl                 ; the first picture counts its video frames from here
+        sta lastvbl
+.fi
 main_loop
 .if !TEST
         lda #2                  ; timing bar: red while rendering
@@ -222,20 +228,8 @@ land_colours
         rts
 CUTCELL = 1000 - CUTROWS * 40   ; first cell of the cut rows
 
-; ------------------------------------------------------------ projection
-; corner (TILESX + 1) * row + column (row 0 nearest): 16 bit screen x and y in
-; scrx/scry. x = (CX << 8 - (HALFW + fx) * r + column * TILE * r) >> 8 by adding,
-; y = CY + (CAMH - h) * r >> 8 by quarter squares with r patched in once per row.
-draw_land
-.if JOY
-.if FLY
-        jsr fly_step
-.else
-        jsr camera_move
-.if CRAFT
-        jsr craft_steer
-.fi
-.fi
+; the camera's tile and the position in it, from camx and camz
+cam_cells
         lda camx+1
         sta camtx
         ldy camx
@@ -246,6 +240,23 @@ draw_land
         ldy camz
         lda fract,y
         sta fz
+        rts
+
+; ------------------------------------------------------------ projection
+; corner (TILESX + 1) * row + column (row 0 nearest): 16 bit screen x and y in
+; scrx/scry. x = (CX << 8 - (HALFW + fx) * r + column * TILE * r) >> 8 by adding,
+; y = CY + (CAMH - h) * r >> 8 by quarter squares with r patched in once per row.
+draw_land
+.if JOY
+.if FLY
+        jsr fly_ticks           ; the physics runs once per video frame: nsteps ticks per picture
+.else
+        jsr camera_move
+.if CRAFT
+        jsr craft_steer
+.fi
+.fi
+        jsr cam_cells
 .else
         ldx framecnt
         lda pathxhi,x
@@ -547,12 +558,20 @@ tnext
         cmp c_srow
         bne noshadow
         jsr draw_shadow
+.if OCCLUDE
+        lda #1                  ; from here on every polygon is nearer than the craft
+        sta mk_on
+.fi
 noshadow
 .fi
         dec krow
         bmi +
         jmp trowl
 +
+.if OCCLUDE
+        lda #0
+        sta mk_on
+.fi
         ; remember the drawn cells for clearing this buffer next time
         jsr set_dbase
         ldx #24

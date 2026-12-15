@@ -27,6 +27,8 @@ SCALE = 0.875                   # design below -> model units (2 per world unit)
 SHADOW = 0.75                   # shadow outline relative to the hull
 YSTEP, TSTEP, TILTMAX = 8, 2, 16        # turn and tilt per frame, tilt while flying
 SPRW, SPRH = 24, 42             # canvas in sprite pixels
+CROWS = 22                      # bitmap rows a canvas can cover (42 lines, 2 lines a row, either parity)
+CCOL0 = L.CX - SPRW // 2        # first bitmap column under the canvas
 # sprite colours: canvas value 1, 2, 3 = %01 ($d025), %10 ($d027..), %11 ($d026)
 WHITE, LIGHT_GREY, DARK_GREY = 1, 2, 3
 SPRITE_COLOURS = {WHITE: L.WHITE, LIGHT_GREY: L.LGREY, DARK_GREY: L.DGREY}
@@ -171,9 +173,29 @@ def shadow(camx, camz, camh, cols):
 OBJECTS = OB.ENABLED                                        # stage 5, as -D OBJECTS in lander.asm
 
 
-def render_world(camx, camz, camh, yaw, tilt, objects=None):
-    """Logical image and class of every pixel: landscape, objects and the craft's shadow."""
+cover = None                    # see render_world()
+
+
+def render_world(camx, camz, camh, yaw, tilt, objects=None, below=None):
+    """Logical image and class of every pixel: landscape, objects and the craft's shadow.
+
+    With below (how far the craft is under the camera) the module variable `cover` is set:
+    cover[i][x] is True where something nearer than the craft was drawn over the bitmap pixel
+    (row r0 + i, column CCOL0 + x), r0 = (sprite_y(below) - 50) >> 1, i.e. over the part of the
+    screen the craft's canvas is on. "Nearer" = drawn after the tile row of the shadow. The
+    sprite is cut away there (sprite_canvas(..., cover))."""
+    global cover
     pts, row = shadow(camx, camz, camh, matrix(yaw, tilt))
+    cover = None
+    if below is not None:
+        top = sprite_y(below) - 50              # may be negative: the canvas starts above the bitmap
+        r0 = top >> 1
+        cover = [[False] * SPRW for _ in range(CROWS)]
+
+        def collect(y, left, right):
+            if 0 <= y - r0 < CROWS:
+                for x in range(max(left, CCOL0), min(right, CCOL0 + SPRW)):
+                    cover[y - r0][x - CCOL0] = True
 
     def draw_shadow(k, img, owner):
         if k != row:
@@ -183,12 +205,17 @@ def render_world(camx, camz, camh, yaw, tilt, objects=None):
             S.draw_poly(img, list(tri), 0, bottom=L.view_bottom())
         for r, cls in zip(img, keep):                   # black pixels keep the cell colours
             r.cls[:] = cls
+        if below is not None:
+            S.on_span = collect                         # everything drawn from now on is nearer
 
     hook = None
     if OBJECTS if objects is None else objects:
         sx, sy = L.corners(camx, camz, camh)
         hook = OB.after_tile(camx, camz, sx, sy)
-    img, cls, _ = L.render_at(camx, camz, camh, after_row=draw_shadow, after_tile=hook)
+    try:
+        img, cls, _ = L.render_at(camx, camz, camh, after_row=draw_shadow, after_tile=hook)
+    finally:
+        S.on_span = None
     return img, cls
 
 
@@ -279,8 +306,10 @@ def _triangle(canvas, p, value):
             canvas[y][x] = value
 
 
-def sprite_canvas(yaw, tilt, below=BELOW):
-    """SPRH rows of SPRW values 0 (transparent) .. 3."""
+def sprite_canvas(yaw, tilt, below=BELOW, cover=None):
+    """SPRH rows of SPRW values 0 (transparent) .. 3. With cover (see render_world) the pixels
+    that something nearer hides are 0: canvas row y is on bitmap row r0 + ((y + parity) >> 1),
+    parity = (sprite_y(below) - 50) & 1."""
     cols = matrix(yaw, tilt)
     pts = [(x, y + CVY) for x, y in canvas_points(cols, below)]
     assert all(0 <= x <= SPRW and 0 <= y <= SPRH for x, y in pts), (yaw, tilt, below, pts)
@@ -290,6 +319,13 @@ def sprite_canvas(yaw, tilt, below=BELOW):
         (ax, ay), (bx, by), (cx, cy) = p = [pts[i] for i in ids]
         if (bx - ax) * (cy - ay) - (by - ay) * (cx - ax) > 0:
             _triangle(canvas, p, fixed or pattern_class(R.dot3(normal, light)))
+    if cover is not None:
+        parity = (sprite_y(below) - 50) & 1
+        for y in range(SPRH):
+            row = cover[(y + parity) >> 1]
+            for x in range(SPRW):
+                if row[x]:
+                    canvas[y][x] = 0
     return canvas
 
 
@@ -310,7 +346,7 @@ def sprite_y(below=BELOW):
     return 50 + 2 * L.CY + centre_line(below) - CVY
 
 
-def screen_image(img, screen, yaw, tilt, below=BELOW, plume=None):
+def screen_image(img, screen, yaw, tilt, below=BELOW, plume=None, cover=None):
     """VIC colour of every pixel of the 320 x 200 screen: bitmap with the sprites over it."""
     land = L.colour_image(img, screen)
     out = [[land[y // 2][x // 2] for x in range(320)] for y in range(200)]
@@ -321,7 +357,7 @@ def screen_image(img, screen, yaw, tilt, below=BELOW, plume=None):
                 if v:
                     sx, sy = SPRITE_X - 24 + 2 * x, top - 50 + y
                     out[sy][sx] = out[sy][sx + 1] = colours[v]
-    for y, row in enumerate(sprite_canvas(yaw, tilt, below)):
+    for y, row in enumerate(sprite_canvas(yaw, tilt, below, cover)):
         for x, v in enumerate(row):
             if v:
                 sx, sy = SPRITE_X - 24 + 2 * x, sprite_y(below) - 50 + y

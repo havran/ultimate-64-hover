@@ -7,11 +7,16 @@ rtionly rti
 wait_flip
 .if COUNTER
         lda nosync
-        bne +
-        lda vbl                 ; the raster interrupt fires at line 251
+        bne wf_go
+wf_next lda vbl                 ; the raster interrupt fires at line 251
 -       cmp vbl
         beq -
-+
+        lda vbl                 ; flip at line 251 of the pskip-th video frame since the last flip
+        sec
+        sbc lastvbl
+        cmp pskip
+        bcc wf_next
+wf_go
 .else
         lda #251
 -       cmp $d012
@@ -23,6 +28,20 @@ wait_flip
         bmi +
         ora #$02                ; %10 = bank 1 (buffer A)
 +       sta $dd00
+.if COUNTER
+        lda vbl                 ; video frames since the last flip: the physics steps (nsteps).
+        sec                     ; 1 to 4 in sync; 0 when a picture is ready before the next
+        sbc lastvbl             ; video frame (no sync: the physics keeps its 50 or 60 ticks a second)
+        cmp #5
+        bcc +
+        lda #4
++
+.if FLY
+        sta nsteps
+.fi
+        lda vbl
+        sta lastvbl
+.fi
         rts
 
 vic_init

@@ -180,6 +180,15 @@ def fly_step(state, joy):
     return s
 
 
+def fly_ticks(state, joy, n):
+    """The physics runs once per video frame; a picture that stays for n video frames (2 at 25 or
+    30 pictures a second) gets n ticks, with the joystick read once. wait_flip counts n; it is 0
+    when the picture is ready before the next video frame (no sync), then nothing moves."""
+    for _ in range(n):
+        state = fly_step(state, joy)
+    return state
+
+
 def view(s):
     """(camera height, how far the craft is below the camera)."""
     alt = s["alt"] >> 8
@@ -190,5 +199,5 @@ def view(s):
 def render(s):
     """Logical image, class of every pixel, camera height, below: landscape and shadow."""
     camh, below = view(s)
-    img, cls = SH.render_world(cam_x(s), cam_z(s), camh, s["yaw"], s["tilt"])
+    img, cls = SH.render_world(cam_x(s), cam_z(s), camh, s["yaw"], s["tilt"], below=below)
     return img, cls, camh, below

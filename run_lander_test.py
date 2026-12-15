@@ -35,6 +35,14 @@ def build(name, tilesx=12, tilesz=10, **defines):
     for k, v in defines.items():
         cmd += ["-D", "%s=%d" % (k, v)]
     subprocess.run(cmd, cwd=ROOT, check=True)
+    return load(name)
+
+
+def load(name):
+    """A machine from build/<name>.prg and .lbl, run up to main_loop (no compiling, so it is safe
+    in several processes at once)."""
+    prg = os.path.join(T.BUILD, name + ".prg")
+    lbl = os.path.join(T.BUILD, name + ".lbl")
     labels = {}
     with open(lbl) as f:
         for line in f:

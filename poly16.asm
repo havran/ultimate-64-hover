@@ -82,7 +82,15 @@ eloop   ldy vk
         lda vk
         cmp plimit
         bne eloop
+.if OCCLUDE
+        jsr fill
+        lda mk_on               ; drawn after the craft's tile row: note what it covers of the craft
+        beq +
+        jmp mark_cover
++       rts
+.else
         jmp fill
+.fi
 
 ; Slopes of short edges come from a table: floor(dx * 256 / dy) for dx < QW and
 ; dy < QH, exactly what the division below gives. Low bytes at QTAB, high bytes

@@ -88,6 +88,9 @@ frame_shown
         cmp keyframe
         beq fsdone
         sta keyframe
+.if FLY
+        jsr fs_f1
+.fi
         lda #$7f
         sta $dc00
         lda $dc01
@@ -103,6 +106,25 @@ frame_shown
 fsup    lda #0
         sta keyheld
 fsdone  rts
+.if FLY
+; F1 toggles 25/30 and 50/60 pictures per second (skip 2 / 1); same debounce as SPACE
+fs_f1   lda #$fe                ; port A bit 0 low, port B bit 4: F1 (SPACE is $7f and bit 4)
+        sta $dc00
+        lda $dc01
+        and #$10
+        bne fs_f1up
+        lda f1held
+        bne fs_f1x
+        lda #1
+        sta f1held
+        lda pskip
+        eor #3                  ; 1 <-> 2
+        sta pskip
+        rts
+fs_f1up lda #0
+        sta f1held
+fs_f1x  rts
+.fi
 
 ; one digit: X = glyph offset, \1 = byte offset of its column
 fpsdigit .macro
@@ -197,4 +219,9 @@ times5  sta tmp
         adc tmp
         tax
         rts
+.fi
+.if COUNTER
+pskip   .byte PICFRAMES              ; video frames per picture (the lander: 2, F1 toggles 1)
+lastvbl .byte 0               ; vbl at the last flip
+f1held  .byte 0
 .fi

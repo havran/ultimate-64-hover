@@ -462,7 +462,12 @@ craft_setup
         jsr craft_rotate
         jsr craft_light
 .if FLY
+        lda nsteps              ; no tick since the last picture: the floor stays, only the view is redone
+        beq +
         jsr fly_contact         ; ground, camera height (c_camh), view of the craft
+        jmp ++
++       jsr fview
++
 .else
         lda fz                  ; camera height: the user's, raised over high ground
         clc
@@ -478,6 +483,9 @@ craft_setup
         bcs +
         lda camhv
 +       sta c_camh
+.fi
+.if OCCLUDE
+        jsr mk_init             ; the sprite height is known now: the window of the cover
 .fi
         ; shadow: project the outline onto the ground
         lda #255
@@ -713,7 +721,12 @@ cfnext  inc c_i
         cmp #C_NFACE
         beq +
         jmp cface
-+       rts
++
+.if OCCLUDE
+        jmp apply_cover
+.else
+        rts
+.fi
 
 ; fill the triangle c_tri (clockwise on screen) with c_pat
 triangle
@@ -888,6 +901,205 @@ tnrow   inx
         cpx c_ymax
         bne tspan
         rts
+
+.if OCCLUDE
+; ------------------------------------------------------------ the craft hides behind what is nearer
+; Everything drawn after the tile row of the craft's shadow is nearer than the craft. The bitmap
+; rows and columns under the craft's canvas (MK_ROWS rows from mk_r0 on, MK_COLS pixels from
+; MK_C0) have a cover bit per pixel, 3 bytes a row: poly16.asm calls mark_cover after every
+; polygon drawn while mk_on is set, and craft_draw cuts the sprite pixels away at the end
+; (apply_cover). ref/lander_ship.py: render_world (cover) and sprite_canvas.
+
+; per frame, after the sprite height is known: the first bitmap row under the canvas, empty cover
+mk_init
+        lda c_spry
+        sec
+        sbc #50
+        cmp #$80
+        ror a                   ; (c_spry - 50) >> 1, may be negative
+        sta mk_r0
+        lda #0
+        sta mk_on
+        ldx #MK_ROWS * 3 - 1
+-       sta cover,x
+        dex
+        bpl -
+        rts
+
+; the polygon just filled covers rows ymin .. ymax - 1, pixels left .. right - 1 of each row
+mk_out  rts
+mark_cover
+        lda ymax
+        sec
+        sbc mk_r0
+        beq mk_out              ; no row in the window
+        bmi mk_out
+        cmp #MK_ROWS
+        bcc +
+        lda #MK_ROWS
++       sta mk_end              ; window row after the last
+        lda ymin
+        sec
+        sbc mk_r0
+        bpl +
+        lda #0
++       cmp mk_end
+        bcs mk_out
+        sta mk_i
+mk_row  lda mk_i
+        clc
+        adc mk_r0
+        tax                     ; bitmap row
+        lda left,x
+        sec
+        sbc #MK_C0
+        bcs +
+        lda #0                  ; starts left of the window
++       cmp #MK_COLS
+        bcs mk_next             ; starts right of it
+        sta mk_l
+        lda right,x
+        cmp #MK_C0 + 1
+        bcc mk_next             ; ends left of it
+        sbc #MK_C0 + 1          ; carry is set: the last pixel
+        cmp #MK_COLS
+        bcc +
+        lda #MK_COLS - 1
++       cmp mk_l
+        bcc mk_next             ; empty
+        sta mk_e
+        lsr a
+        lsr a
+        lsr a
+        sta mk_lb
+        lda mk_e
+        and #7
+        tay
+        lda mk_last,y
+        sta mk_lm
+        lda mk_l
+        lsr a
+        lsr a
+        lsr a
+        sta mk_fb
+        lda mk_l
+        and #7
+        tay
+        lda mk_first,y
+        sta mk_fm
+        ldy mk_i
+        lda mk_row3,y
+        clc
+        adc mk_fb
+        tax                     ; the cover byte of the span's first pixel
+        ldy mk_fb
+mk_b    lda #$ff
+        cpy mk_fb
+        bne +
+        and mk_fm
++       cpy mk_lb
+        bne +
+        and mk_lm
++       ora cover,x
+        sta cover,x
+        inx
+        iny
+        cpy mk_lb
+        beq mk_b
+        bcc mk_b
+mk_next inc mk_i
+        lda mk_i
+        cmp mk_end
+        bne +
+        rts
++       jmp mk_row
+
+; clear the sprite pixels that are covered (the 4 sprites of the back buffer, c_ptr)
+apply_cover
+        ldx #MK_ROWS * 3 - 1
+        lda #0
+-       ora cover,x
+        dex
+        bpl -
+        tax
+        bne +
+        rts                     ; nothing covered
++       lda c_spry
+        and #1                  ; canvas row y is on cover row (y + parity) >> 1
+        sta ac_p
+        lda #0
+        sta ac_y
+ac_row  lda ac_y
+        clc
+        adc ac_p
+        lsr a
+        tax
+        lda mk_row3,x
+        tax
+        lda cover,x
+        sta ac_c0
+        lda cover+1,x
+        sta ac_c1
+        lda cover+2,x
+        sta ac_c2
+        ora ac_c0
+        ora ac_c1
+        beq ac_next
+        ldx ac_y
+        ldy c_rowofs,x
+        lda ac_c0
+        jsr ac_hi               ; the left sprite: 4 pixels a byte, 3 bytes
+        lda ac_c0
+        jsr ac_lo
+        lda ac_c1
+        jsr ac_hi
+        tya
+        clc
+        adc #61                 ; the right sprite, 64 bytes on
+        tay
+        lda ac_c1
+        jsr ac_lo
+        lda ac_c2
+        jsr ac_hi
+        lda ac_c2
+        jsr ac_lo
+ac_next inc ac_y
+        lda ac_y
+        cmp #MK_LINES
+        bne ac_row
+        rts
+
+; the high or low nibble of A: 4 cover bits, first pixel in bit 3; clears those pixels of the
+; sprite byte at (c_ptr),y, then y + 1
+ac_hi   lsr a
+        lsr a
+        lsr a
+        lsr a
+ac_lo   and #15
+        tax
+        lda ckeep,x
+        and (c_ptr),y
+        sta (c_ptr),y
+        iny
+        rts
+
+cover   .fill MK_ROWS * 3, 0
+mk_on   .byte 0                 ; set while the polygons are nearer than the craft
+mk_r0   .byte 0
+mk_end  .byte 0
+mk_i    .byte 0
+mk_l    .byte 0
+mk_e    .byte 0
+mk_fb   .byte 0
+mk_lb   .byte 0
+mk_fm   .byte 0
+mk_lm   .byte 0
+ac_p    .byte 0
+ac_y    .byte 0
+ac_c0   .byte 0
+ac_c1   .byte 0
+ac_c2   .byte 0
+.fi
 
         .include "craft.inc"
 

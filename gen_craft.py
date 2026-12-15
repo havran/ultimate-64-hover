@@ -72,6 +72,8 @@ def main():
                         ("PB_LABEL", P.LABEL_BYTE), ("PB_GREEN", P.DGREY << 4 | P.GREEN),
                         ("PB_RED", P.DGREY << 4 | P.RED), ("PB_WHITE", P.DGREY << 4 | P.WHITE),
                         ("PB_YELLOW", P.DGREY << 4 | P.YELLOW),
+                        ("MK_C0", SH.CCOL0), ("MK_ROWS", SH.CROWS), ("MK_COLS", SH.SPRW),
+                        ("MK_LINES", SH.SPRH),
                         ("C_HALFW", SH.SPRW // 2), ("C_YSTEP", SH.YSTEP), ("C_TSTEP", SH.TSTEP),
                         ("C_TILTMAX", SH.TILTMAX), ("C_SPRITE_X", SH.SPRITE_X),
                         ("C_WHITE", SH.SPRITE_COLOURS[SH.WHITE]),
@@ -92,6 +94,13 @@ def main():
     out.append(bytes_block("c_dir", [255 if d is None else d for d in SH.DIRECTIONS]))
     out.append(bytes_block("c_rowofs", [(y // 21) * 128 + (y % 21) * 3 for y in range(SH.SPRH)]))
     out.append(bytes_block("c_colofs", [0, 1, 2, 64, 65, 66]))
+    # cover plane (craft.asm, mark_cover): first / last byte of a span of pixels, 8 pixels a byte,
+    # pixel 0 = bit 7; bytes of 3 per row; the sprite bytes to keep for 4 covered pixels (bit 3 = first)
+    out.append(bytes_block("mk_first", [0xFF >> p for p in range(8)]))
+    out.append(bytes_block("mk_last", [(0xFF << (7 - e)) & 0xFF for e in range(8)]))
+    out.append(bytes_block("mk_row3", [3 * i for i in range(SH.CROWS)]))
+    out.append(bytes_block("ckeep", [sum(0xC0 >> (2 * i) for i in range(4) if not n >> (3 - i) & 1)
+                                     for n in range(16)]))
     out.append(bytes_block("c_lmask", [0xFF, 0x3F, 0x0F, 0x03]))
     out.append(bytes_block("c_rmask", [0xC0, 0xF0, 0xFC, 0xFF]))
     rows = RD.row_offsets()

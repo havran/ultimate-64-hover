@@ -19,6 +19,8 @@ PRECALC = 0
 STOPAT  = -1
 TURBO   = $8f
 BOOT    = 0
+FLY     = 0             ; the lander's flight (lib/fps.asm, lib/video.asm)
+PICFRAMES  = 1             ; video frames per picture
         .endweak
 
 COLOR   = 0             ; one grey ramp for the whole screen
