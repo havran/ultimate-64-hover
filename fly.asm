@@ -619,7 +619,7 @@ cs_col  .byte 0
 mx_cx   .byte 0, 24, 0, 24, 0, 24, 0, 24            ; the craft: top left and right, bottom left and right
 mx_cy   .byte 0, 0, 21, 21, PL_DY, PL_DY, PL_DY + 21, PL_DY + 21
 mx_cptr .byte SPRPTR, SPRPTR + 1, SPRPTR + 2, SPRPTR + 3, PLUMEPTR, PLUMEPTR + 1, PLUMEPTR + 2, PLUMEPTR + 3
-mx_chw  .byte 0, 1, 2, 3, 4, 5, 6, 7            ; each on its own hardware sprite, as before
+mx_chw  .byte 1, 4, 0, 3, 2, 5, 1, 4            ; lander_mux.CRAFT_HW: the exhaust's bottom reuses the craft top's sprite
 
 ;       $d025, $d026, sprite colour
 fcolours

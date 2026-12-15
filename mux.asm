@@ -84,6 +84,7 @@ mx_commit
         lda #255
         ldx #7
 -       sta mx_pin,x
+        sta mx_pin2,x
         dex
         bpl -
         lda vs_n
@@ -98,8 +99,14 @@ mc_pin  lda vs_hw,y
         cmp #MX_MAXY + 1
         bcs mc_pn
         cmp mx_pin,x
-        bcs mc_pn
+        bcs mc_pn2
+        pha                     ; earlier than the first: it becomes the second
+        lda mx_pin,x
+        sta mx_pin2,x
+        pla
         sta mx_pin,x
+        jmp mc_pn
+mc_pn2  sta mx_pin2,x
 mc_pn   iny
         cpy vs_n
         bne mc_pin
@@ -123,8 +130,12 @@ mc_loop cpx vs_n
         lda vs_hw,y
         cmp #$ff
         beq mc_pool
-        sta mx_h                ; pinned
+        sta mx_h                ; pinned: the next one on this hardware sprite is the one to dodge now
         tax
+        lda mx_pin2,x
+        sta mx_pin,x
+        lda #255
+        sta mx_pin2,x
         jmp mc_have
 mc_pool ldx #7                  ; the highest hardware sprite that is free at this y
 mp_lp   lda mx_free,x
@@ -137,10 +148,7 @@ mp_lp   lda mx_free,x
 +       lda mx_pin,x
         cmp #255
         beq mp_ok
-        cmp mx_y
-        bcc mp_ok               ; its pinned picture is above: free says the rest
-        beq mp_ok
-        lda mx_y                ; the pinned picture is below: this one must be done before it
+        lda mx_y                ; a pinned picture is still to come: this one must be done before it
         clc
         adc #MX_HEIGHT + MX_GAP
         bcs mp_no
@@ -413,7 +421,8 @@ mx_ev   .byte 0                 ; the next event (position in ev_ord)
 
 mx_ord  .fill MX_MAXVS, 0
 mx_free .fill 8, 0              ; the line each hardware sprite's last picture ends
-mx_pin  .fill 8, 0              ; the y of the pinned picture of each hardware sprite, 255: none
+mx_pin  .fill 8, 0              ; the y of the next pinned picture of each hardware sprite not placed yet, 255: none
+mx_pin2 .fill 8, 0              ; and the one after it
 mx_n    .byte 0
 mx_i    .byte 0
 mx_v    .byte 0

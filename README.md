@@ -769,9 +769,10 @@ the craft, beside its top or below its exhaust it can show something else and be
 craft's picture later.
 
 - Reference `ref/lander_mux.py`: `schedule(entries)`. An entry is (x, y, block, colour, hw). The
-  craft and the exhaust are **pinned** to hardware sprites 0 to 7 (as before), everything else
+  craft and the exhaust are **pinned** to hardware sprites (see "Dynamic craft" below), everything else
   (`hw = None`) takes the highest hardware sprite that is free at its y: its last picture ended
   at least `GAP` = 3 lines before, and a pinned picture that comes later is not closer than 3 lines.
+  A hardware sprite may have two pinned pictures in a chain (the second becomes an event).
   The result is the **prime** (registers at the start of the frame: each hardware sprite's first
   picture) and the **events** (later pictures: a raster interrupt in the line after the previous
   picture ended, y + 22, writes x, y, colour, the ninth bit of x and the sprite pointer). Entries
@@ -785,6 +786,21 @@ craft's picture later.
   `vbl` the interrupt counts, because polling for line 251 would never see it (the interrupt
   takes that line). In no sync mode the prime comes in the middle of a frame: the events that
   have gone by are skipped for that frame, the frame interrupt is kept.
+- Dynamic craft: the craft and the exhaust now use 6 hardware sprites, not 8 (`CRAFT_HW`, `mx_chw`):
+  left: craft bottom 0, craft top 1, exhaust top 2, exhaust bottom 1 again (it starts 14 lines after
+  the craft's top ended); right: 3, 4, 5, 4. Sprites 6 and 7 are always free for the pool, so the
+  dead zone of about 13 lines at the craft's height is gone. `schedule` and `mx_commit` keep a
+  second pinned y per hardware sprite (`mx_pin2`) and the second picture is an event after the first
+  one ended; `screen_image` takes the piece of the craft from the block number, not from the
+  hardware number. Tests: `run_mux_test.py` 319 cases (3 new: a sprite every 5 lines through the
+  craft) and 5 broken bytes all detected; full `run_fly_test.py` OK (3083 frames exact); VICE
+  `--fly` and `--fly --mux --shots`, frames 1, 40, 90: 0 wrong pixels. Ultimate (measured, six
+  positions): 62.2 / 62.4 / 61.7 worst, 65.5 median, 75.0 cheapest (a second run 62.4 / 62.1 / 61.6,
+  66.1, 74.9), against 63.3 / 63.5 / 63.5, 67.8, 76.5 before: the two extra events and the second
+  pin cost 1.5 to 3 %. A limit found by VICE (1 MHz): two events in one line with a picture only
+  2 lines later (a sprite at y = free + 3 next to another at the same line) is not finished in time;
+  a first version of the test scene had this and 192 pixels were wrong, with 12 lines of slack they are
+  right. The reference does not model it, so keep a few lines between pool pictures that start together.
 - Not done on one sprite twice in a row without a gap (the craft's top and bottom halves on
   the same sprite): the two writes and the pointer must fall into one raster line, and at 1 MHz in
   VICE that does not work (found out: the bottom half did not show). With a gap and different
@@ -833,9 +849,7 @@ port 2 is the hover engine). Spec `ref/lander_shots.py`, code `shots.asm` (bank 
   63.5 frames/s worst, 67.8 median, 76.5 cheapest, so idle shots cost nothing measurable. The cost
   with shots in the air is not measured.
 - Not done: shots are not hidden by hills or objects nearer than they are, and objects do not stop
-  them. At the craft's height, about 13 lines under its top, no hardware sprite is free
-  (4 + 4 pinned): a shot flying sideways at that height can disappear for a while (the shot starts
-  below the centre to avoid it). This is estimated from the scheduler rules, not looked at on the screen.
+  them.
 
 ## Experiment: one sprite twice in a line? (`vice/xsplit.asm`, `vice/run_xsplit.py`)
 

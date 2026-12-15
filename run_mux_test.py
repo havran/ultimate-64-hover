@@ -68,13 +68,16 @@ def run_case(m, entries):
 def random_entries(rng):
     n = rng.randint(0, 16)
     out = []
-    pinned = set()          # one pinned picture per hardware sprite, as the game has
+    pinned = {}             # at most two pinned pictures on a hardware sprite, GAP lines apart (the craft)
     for _ in range(n):
         hw = None if rng.random() < 0.7 else rng.randint(0, 7)
-        if hw in pinned:
-            hw = None
-        pinned.add(hw)
         y = rng.choice((rng.randint(30, 250), rng.randint(30, 80), rng.randint(0, 255)))
+        if hw is not None:
+            ys = pinned.setdefault(hw, [])
+            if len(ys) == 2 or any(abs(y - o) < MX.HEIGHT + MX.GAP for o in ys):
+                hw = None
+            else:
+                ys.append(y)
         out.append(MX.Entry(rng.randint(0, 343), y, rng.randint(0, 255), rng.randint(0, 15), hw))
     return out
 
@@ -86,6 +89,8 @@ def scenes():
     # the craft and a few bullets above, among and below it
     for ys in ((40, 60, 90), (100, 105, 110, 115, 120), (150, 170, 190, 200, 210), (60, 61, 62, 63, 64, 65, 66, 67)):
         cases.append(craft_entries(100) + [MX.Entry(150 + 7 * i, y, 30 + i, 2 + i) for i, y in enumerate(ys)])
+    for spry in (60, 100, 140):         # a sprite every 5 lines through and around the craft: it must find the free ones
+        cases.append(craft_entries(spry) + [MX.Entry(40 + 3 * i, spry - 40 + 5 * i, 24 + i % 5, 2) for i in range(22)])
     cases.append([MX.Entry(10 * i, 100 + i, 24, 3) for i in range(16)])          # a crowd: most are dropped
     cases.append([MX.Entry(10, 100, 24, 3, hw=hw) for hw in range(8)]
                  + [MX.Entry(20, 90 + 4 * i, 25, 4) for i in range(8)])      # all pinned, the pool must dodge
@@ -102,6 +107,7 @@ MUTATIONS = (               # label, offset, old, new: the test must see each of
     ("event line", "mc_event", 16, 1, 2),
     ("stable sort", "si_sh", 13, 0xF0, 0xEA),
     ("pool order", "mc_pool", 1, 7, 6),
+    ("second pinned picture", "mc_pn2", 0, 0x9D, 0xBD),
 )
 
 

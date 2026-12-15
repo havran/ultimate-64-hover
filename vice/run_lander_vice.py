@@ -136,8 +136,9 @@ def main():
         with open(mon, "w") as f:
             # stop in the halt loop, let about three more video frames pass (3 cycles per
             # pass), so that the screenshot shows the buffer flipped in, then take it
-            f.write('load "%s" 0 0801\nbreak %04x\n%signore 1 20000\ng\nscreenshot "%s" 2\nquit\n'
-                    % (prg.replace(os.sep, "/"), halt, press or "g 080d\n", shot.replace(os.sep, "/")))
+            f.write('load "%s" 0 0801\nbreak %04x\n%signore 1 20000\ng\nscreenshot "%s" 2\n%squit\n'
+                    % (prg.replace(os.sep, "/"), halt, press or "g 080d\n", shot.replace(os.sep, "/"),
+                       'save "%s.mem" 0 0000 cfff\n' % mon.replace(os.sep, "/")[:-4] if "--dump" in args else ""))
         run = subprocess.run(vice_command() + [model,
                         "-kernal", os.path.join(STUB, "kernal.rom"), "-basic", os.path.join(STUB, "basic.rom"),
                         "-chargen", os.path.join(STUB, "chargen.rom"), "-drive8type", "0", "+sound", "-warp",
@@ -186,6 +187,18 @@ def main():
             colours = L.colour_image(img, screen)
             want = [[colours[y // 2][x // 2] for x in range(320)] for y in range(200)]
         bad, ox, oy, seen = compare(shot, want)
+        if bad:
+            from collections import Counter
+            rows = read_png(shot)
+            votes = {}
+            for y in range(200):
+                for x in range(320):
+                    votes.setdefault(want[y][x], Counter())[rows[oy + y][ox + x]] += 1
+            usual = {c: v.most_common(1)[0][0] for c, v in votes.items()}
+            wrong = [(y, x) for y in range(200) for x in range(320) if usual[want[y][x]] != rows[oy + y][ox + x]]
+            print("    wrong pixels: lines %d..%d, x %d..%d; first: %s" % (
+                min(y for y, _ in wrong), max(y for y, _ in wrong), min(x for _, x in wrong), max(x for _, x in wrong),
+                wrong[:8]))
         print("frame %d (%s, buffer %s): display at (%d,%d), %d wrong pixels, %d colours"
               % (n, "V2" if cells else "V1", "AB"[shown & 1], ox, oy, bad, len(seen)))
         failed = failed or bad != 0

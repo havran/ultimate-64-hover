@@ -365,9 +365,10 @@ def screen_image(img, screen, yaw, tilt, below=BELOW, plume=None, cover=None, po
         for e, hw in MX.schedule(MX.craft_entries(sprite_y(below)) + pool)[2]:
             if e.hw is None:
                 rows, colours = MX.shape(e.ptr), {1: SPRITE_COLOURS[1], 2: e.col, 3: SPRITE_COLOURS[3]}
-            else:                               # the craft (0 .. 3) or the exhaust (4 .. 7): a quarter of its canvas
-                canvas, colours = (canvas_c, SPRITE_COLOURS) if hw < 4 else (plume[0], plume[2])
-                r0, c0 = 21 * (hw >> 1 & 1), 12 * (hw & 1)
+            else:                               # the craft (blocks 16 .. 19) or the exhaust (20 .. 23): a quarter of its canvas
+                canvas, colours = (canvas_c, SPRITE_COLOURS) if e.ptr < 20 else (plume[0], plume[2])
+                k = e.ptr & 3
+                r0, c0 = 21 * (k >> 1), 12 * (k & 1)
                 rows = [row[c0:c0 + 12] for row in canvas[r0:r0 + 21]]
             sprites.append((hw, e.x, e.y, rows, colours))
         MX.paint(out, sprites)

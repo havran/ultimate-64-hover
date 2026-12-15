@@ -52,8 +52,9 @@ kváder okolo 16 000, ihlan 15 000, veža 20 000, strom 11 000 cyklov; najhorši
 pristátie). Loď sa skrýva za bližšími objektmi (softvérová maska: sprajtové pixely sa vymažú
 všade, kde sa po tieni lode nakreslilo niečo bližšie; `cover` v `craft.asm`), stojí to asi 0,6 %
 snímky (Ultimate, meraný); maskuje sa aj výfuk. Sprite multiplexer (`mux.asm`, `ref/lander_mux.py`)
-dáva strelám a nepriateľom sprajty, ktoré sú práve voľné (loď a výfuk majú pevné); stojí asi 0,6 %
-snímky, VICE ho overil na 15 sprajtoch. Strely (`ref/lander_shots.py`, `shots.asm`): RETURN alebo fire
+dáva strelám a nepriateľom sprajty, ktoré sú práve voľné (loď a výfuk majú pevné, spolu 6 sprajtov
+reťazených po dva obrazy, takže 2 sprajty sú vždy voľné); stojí asi 2 až 4 % snímky (Ultimate, meraný),
+VICE ho overil na 15 sprajtoch. Strely (`ref/lander_shots.py`, `shots.asm`): RETURN alebo fire
 joysticku v porte 1, 4 strely, zánik časom alebo zemou; py65 aj VICE sedí. Zostáva: lacnejšie kreslenie,
 nepriatelia, zakrytie striel kopcami.
 

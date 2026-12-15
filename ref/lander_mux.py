@@ -45,13 +45,18 @@ def schedule(entries):
     """(prime, events, shown): prime[hw] = (x, y, ptr, col), events = [(line, hw, x, y, ptr, col)],
     shown = [(entry, hw)] in the order they were accepted."""
     assert len(entries) <= MAXENTRIES
-    pinned = [e.hw for e in entries if e.hw is not None]
-    assert len(pinned) == len(set(pinned)), "one pinned entry per hardware sprite"
     order = sorted(range(len(entries)), key=lambda i: entries[i].y)      # stable
-    pin = [255] * 8             # y of the pinned picture of a hardware sprite
+    pin = [255] * 8             # y of the next pinned picture of a hardware sprite that is not placed yet
+    pin2 = [255] * 8            # and of the one after it (at most two, GAP lines apart)
     for e in entries:
         if e.hw is not None and e.y <= MAXY:
-            pin[e.hw] = min(pin[e.hw], e.y)
+            assert pin2[e.hw] == 255, "at most two pinned pictures on a hardware sprite"
+            if e.y < pin[e.hw]:
+                pin[e.hw], pin2[e.hw] = e.y, pin[e.hw]
+            else:
+                pin2[e.hw] = e.y
+    for hw in range(8):
+        assert pin2[hw] == 255 or pin2[hw] >= pin[hw] + HEIGHT + GAP, "pinned pictures overlap"
     free = [0] * 8              # the line a hardware sprite's last picture ends (its y + 21)
     prime = {}
     events = []
@@ -62,10 +67,10 @@ def schedule(entries):
             break
         if e.hw is not None:
             hw = e.hw
+            pin[hw], pin2[hw] = pin2[hw], 255
         else:
             for hw in range(7, -1, -1):
-                if free[hw] + GAP <= e.y and (pin[hw] == 255 or pin[hw] <= e.y
-                                              or e.y + HEIGHT + GAP <= pin[hw]):
+                if free[hw] + GAP <= e.y and (pin[hw] == 255 or e.y + HEIGHT + GAP <= pin[hw]):
                     break
             else:
                 continue
@@ -127,17 +132,23 @@ def shape_bytes(k):
 
 
 PLUME_DY = 14
+# hardware sprite of piece k: craft 0..3, exhaust 4..7 (top left, top right, bottom left, bottom right)
+CRAFT_HW = (1, 4, 0, 3, 2, 5, 1, 4)
 CRAFT_X = 160           # sprite x of the craft's left sprites (lander_ship.SPRITE_X)
 
 
 def craft_entries(spry, x=CRAFT_X, col=15, plume_col=7):
-    """What craft_show adds, in its order: the craft on hardware sprites 0 to 3 (blocks 16 .. 19) and
-    the exhaust on 4 to 7 (blocks 20 .. 23)."""
+    """What craft_show adds, in its order: the craft (blocks 16 .. 19) and the exhaust (20 .. 23),
+    in two halves each, on hardware sprites chosen so that the craft is in front of the exhaust and
+    two sprites stay free for the pool the whole time:
+        left   craft bottom 0, craft top 1 (then the bottom of the exhaust again), exhaust top 2
+        right  craft bottom 3, craft top 4 (the same), exhaust top 5
+    The bottom of the exhaust starts 14 lines after the craft's top ended, so the sprite is free."""
     out = []
     for k in range(7, -1, -1):
         dx = 24 * (k & 1)
         dy = 21 * ((k >> 1) & 1) + (PLUME_DY if k >= 4 else 0)
-        out.append(Entry(x + dx, spry + dy, 16 + k, col if k < 4 else plume_col, k))
+        out.append(Entry(x + dx, spry + dy, 16 + k, col if k < 4 else plume_col, CRAFT_HW[k]))
     return out
 
 
@@ -148,6 +159,7 @@ TEST_SCENE = [
     (40, 100, 3, 10), (250, 100, 0, 3), (300, 110, 1, 4),                    # x above 255
     (250, 135, 3, 13), (300, 150, 0, 14), (330, 140, 2, 15),                 # beside the craft
     (40, 200, 0, 11), (88, 200, 1, 12), (136, 205, 2, 1),                    # low on the screen
+    (150, 120, 3, 9), (184, 132, 0, 12), (200, 162, 2, 13),                  # over and under the craft's pictures
 ]
 
 
