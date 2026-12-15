@@ -128,6 +128,11 @@ def scripted(machine):
 
     f.run(0, 8)
     f.expect(F.LANDED, "standing on the pad")
+    xz = (f.s["x"], f.s["z"])
+    f.run(UP | RIGHT, 12)                               # the stick alone does not slide it
+    f.expect(F.LANDED, "stick on the ground")
+    assert (f.s["x"], f.s["z"]) == xz and f.s["tilt"] > 0, "slid on the ground"
+    f.run(0, 10)
     f.run(FIRE, 25)
     f.expect(F.FLYING, "take off")
     f.run(brake, 200, until=landed)
@@ -143,6 +148,9 @@ def scripted(machine):
     f.run(FIRE | UP, F.CRASH_FRAMES)                    # the stick does nothing now
     f.expect(F.LANDED, "start again")
 
+    f.over_pad(40 * 256)
+    f.run(UP, 20)                                       # in the air the stick alone flies it
+    assert f.s["vz"] > 500 and f.s["vy"] < 0, "no sideways thrust without fire"
     f.over_pad(128, vy=-150)
     f.run(0, 3)
     f.expect(F.LANDED, "soft touch")

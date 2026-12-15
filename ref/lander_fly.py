@@ -2,8 +2,9 @@
 landing on the pad and crashing. lander.asm with FLY=1 (fly.asm) must match it bit
 for bit.
 
-The joystick turns and tilts the craft as before, fire is the engine. The engine
-pushes along the craft's own "up", so a tilted craft flies where it leans. Units:
+The joystick turns and tilts the craft, and the tilt pushes it sideways: a leaning
+craft flies where it leans, with no button. Fire is the engine for going up. On the
+ground nothing moves sideways until fire lifts the craft. Units:
     x, z     camera position, tiles in 8.16 (the 8.8 part is camx / camz)
     vx, vz   tiles / 65536 per frame
     alt      height of the craft's centre above the sea, world units in 8.8
@@ -17,7 +18,7 @@ import lander_ship as SH
 R = L.R
 
 GRAVITY = 5                     # vy per frame
-THRUST_UP = 14                  # vy per frame at no tilt
+THRUST_UP = 13                  # vy per frame while fire is pressed
 THRUST_SIDE = 160               # vx, vz per frame = (matrix element * THRUST_SIDE) >> 6
 DRAGSH = 6                      # every velocity loses 1/64 of itself per frame
 GEAR = 10                       # the craft's centre stands this high over the ground
@@ -60,11 +61,13 @@ def _steer(s, joy):
 
 def _engine(s, joy):
     """One frame of the velocities and the position."""
-    x1, y1, z1 = SH.matrix(s["yaw"], s["tilt"])[1]      # the craft's "down"
-    if joy & L.JOY_FIRE:
+    x1, _, z1 = SH.matrix(s["yaw"], s["tilt"])[1]       # the craft's "down"
+    fire = joy & L.JOY_FIRE
+    if fire or s["mode"] == FLYING:             # standing on the ground, tilting does not slide
         s["vx"] += (-x1 * THRUST_SIDE) >> 6
         s["vz"] += (-z1 * THRUST_SIDE) >> 6
-        s["vy"] += (y1 * THRUST_UP) >> 7
+    if fire:
+        s["vy"] += THRUST_UP
     s["vy"] -= GRAVITY
     for k in ("vx", "vz", "vy"):
         assert -8192 <= s[k] < 8192             # the 6502 takes v >> 6 from one byte

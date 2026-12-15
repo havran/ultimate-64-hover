@@ -58,9 +58,12 @@ fly_step
         sta c_yaw
         rts
 falive  jsr craft_steer
+        lda f_mode              ; sideways thrust: always in the air, on the ground only with fire
+        beq fsidethrust         ; FLYING
         lda joyval
         and #16
         beq fnothrust
+fsidethrust
         jsr craft_matrix        ; column 1 is the craft's "down"
         lda m_x1
         jsr fside
@@ -70,12 +73,10 @@ falive  jsr craft_steer
         jsr fside
         ldx #f_vz - f_vel
         jsr fadd
-        lda m_y1                ; positive: the tilt is small
-        ldy #F_UP
-        jsr umul
-        asl prod
-        rol prod+1
-        lda prod+1              ; >> 7
+        lda joyval              ; fire: up
+        and #16
+        beq fnothrust
+        lda #F_UP
         ldx #f_vy - f_vel
         jsr fadd
 fnothrust

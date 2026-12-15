@@ -553,8 +553,9 @@ shadow's two triangles.
 
 `-D JOY=1 -D CRAFT=1 -D FLY=1` (spec `ref/lander_fly.py`, code `fly.asm`).
 
-- **Joystick**: the directions turn and tilt the craft, **fire is the engine**. The
-  engine pushes along the craft's "up", so it flies where it leans. Switch autofire off.
+- **Joystick**: the directions turn and tilt the craft, and the tilt pushes it that way
+  by itself, so a leaning craft keeps flying where it leans. **Fire is only the engine
+  for going up.** On the ground nothing slides until fire lifts the craft. Switch autofire off.
 - **Physics**, per rendered frame: gravity, thrust, a drag of 1/64 on every velocity
   (so the speed has a limit, about 6 tiles/s sideways), ceiling at height 175.
 - **Landing**: only on the pad, slowly (down and sideways) and almost upright. Anything
