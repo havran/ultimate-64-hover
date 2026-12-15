@@ -36,6 +36,11 @@ strop, pristátie len na ploche (pomaly a takmer rovno), inak náraz a reštart 
 Program `lander_fly.prg`. Kamera pod výšku 140 neklesá, pri zemi klesá loď po
 obrazovke k tieňu. Konštanty letu sú v `ref/lander_fly.py`.
 
+Etapa 4 je hotová (py65, VICE, Ultimate cez API): panel v odrezaných riadkoch priamo
+v bitmape (palivo ako pruh, výška nad zemou, vodorovná a zvislá rýchlosť, skóre), palivo
+sa spaľuje ťahom a dopĺňa na ploche, skóre dáva pristátie po lete aspoň 30 jednotiek
+vysoko. Rastrový delič netreba. Spec v `ref/lander_panel.py`, kód v `panel.asm`.
+
 ## Kľúčové rozhodnutie: kamera sa neotáča
 
 Kamera ostáva s pevnou orientáciou a iba sleduje loď (posun x, z, prípadne výška).

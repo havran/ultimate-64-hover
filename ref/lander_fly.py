@@ -4,7 +4,9 @@ for bit.
 
 The joystick turns and tilts the craft, and the tilt pushes it sideways: a leaning
 craft flies where it leans, with no button. Fire is the engine for going up. On the
-ground nothing moves sideways until fire lifts the craft. Units:
+ground nothing moves sideways until fire lifts the craft. Fire burns fuel; with an
+empty tank the engine is dead (no thrust at all). Standing on the pad refuels. A
+landing scores points, once per flight, when the craft went up high enough. Units:
     x, z     camera position, tiles in 8.16 (the 8.8 part is camx / camz)
     vx, vz   tiles / 65536 per frame
     alt      height of the craft's centre above the sea, world units in 8.8
@@ -26,6 +28,9 @@ ALT_MAX = 175                   # ceiling
 CAMFLOOR = 140                  # lowest camera height
 LAND_VY, LAND_VH, LAND_TILT = 200, 600, 6       # soft enough to land
 CRASH_FRAMES = 75
+FUEL_MAX, FUEL_BURN, REFUEL = 2560, 5, 16       # per frame; the tank shows fuel >> 5 pixels
+ARM_HEIGHT = 30                 # a landing counts after being this high above the ground
+LAND_SCORE = 100
 FLYING, LANDED, CRASHED = 0, 1, 2
 SHIPREL = SH.SHIPZ - L.ZNEAR    # the craft is this far beyond the nearest corner row
 
@@ -37,7 +42,7 @@ STARTALT = (L.PADH + GEAR) * 256
 
 def fly_start():
     return {"x": STARTX << 8, "z": STARTZ << 8, "alt": STARTALT, "vx": 0, "vz": 0, "vy": 0,
-            "yaw": 0, "tilt": 0, "mode": LANDED, "timer": 0}
+            "yaw": 0, "tilt": 0, "mode": LANDED, "timer": 0, "fuel": FUEL_MAX, "score": 0, "armed": 0}
 
 
 def cam_x(s):
@@ -63,11 +68,13 @@ def _engine(s, joy):
     """One frame of the velocities and the position."""
     x1, _, z1 = SH.matrix(s["yaw"], s["tilt"])[1]       # the craft's "down"
     fire = joy & L.JOY_FIRE
-    if fire or s["mode"] == FLYING:             # standing on the ground, tilting does not slide
-        s["vx"] += (-x1 * THRUST_SIDE) >> 6
-        s["vz"] += (-z1 * THRUST_SIDE) >> 6
-    if fire:
-        s["vy"] += THRUST_UP
+    if s["fuel"] > 0:                           # an empty tank: no thrust at all
+        if fire or s["mode"] == FLYING:         # standing on the ground, tilting does not slide
+            s["vx"] += (-x1 * THRUST_SIDE) >> 6
+            s["vz"] += (-z1 * THRUST_SIDE) >> 6
+        if fire:
+            s["vy"] += THRUST_UP
+            s["fuel"] = max(0, s["fuel"] - FUEL_BURN)
     s["vy"] -= GRAVITY
     for k in ("vx", "vz", "vy"):
         assert -8192 <= s[k] < 8192             # the 6502 takes v >> 6 from one byte
@@ -100,12 +107,19 @@ def _contact(s):
                     and s["tilt"] <= LAND_TILT)
             if soft and over_pad(s):
                 s["mode"] = LANDED
+                if s["armed"]:
+                    s["score"] = (s["score"] + LAND_SCORE) % 100000
+                    s["armed"] = 0
             else:
                 s["mode"], s["timer"] = CRASHED, CRASH_FRAMES
         s["alt"] = floor
         s["vx"] = s["vz"] = s["vy"] = 0
     else:
         s["mode"] = FLYING
+        if (s["alt"] >> 8) - (floor >> 8) >= ARM_HEIGHT:
+            s["armed"] = 1
+    if s["mode"] == LANDED:
+        s["fuel"] = min(FUEL_MAX, s["fuel"] + REFUEL)
 
 
 def fly_step(state, joy):
@@ -114,7 +128,7 @@ def fly_step(state, joy):
     if s["mode"] == CRASHED:
         s["timer"] -= 1
         if s["timer"] == 0:
-            s = fly_start()                     # try again from the pad
+            s = dict(fly_start(), score=s["score"])     # try again from the pad, with a full tank
         else:
             s["yaw"] = (s["yaw"] + 16) & 255    # tumble
     else:

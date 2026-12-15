@@ -13,6 +13,12 @@ CRASHED = 2
 TM_PAD  = 2                     ; class of a pad tile in TMAP
 
 fly_start
+        lda #0                  ; a new game: no score
+        ldx #4
+-       sta f_score,x
+        dex
+        bpl -
+fly_restart                     ; after a crash the score stays
         lda #<F_STARTX
         sta camx
         lda #>F_STARTX
@@ -35,6 +41,11 @@ fly_start
         sta f_timer
         sta c_yaw
         sta c_tilt
+        sta f_armed
+        lda #<F_FUELMAX
+        sta f_fuel
+        lda #>F_FUELMAX
+        sta f_fuel+1
         lda #LANDED
         sta f_mode
         rts
@@ -51,13 +62,16 @@ fly_step
         bne falive
         dec f_timer
         bne +
-        jmp fly_start           ; try again from the pad
+        jmp fly_restart         ; try again from the pad, with a full tank
 +       lda c_yaw               ; tumble
         clc
         adc #16
         sta c_yaw
         rts
 falive  jsr craft_steer
+        lda f_fuel              ; an empty tank: no thrust at all
+        ora f_fuel+1
+        beq fnothrust
         lda f_mode              ; sideways thrust: always in the air, on the ground only with fire
         beq fsidethrust         ; FLYING
         lda joyval
@@ -79,6 +93,17 @@ fsidethrust
         lda #F_UP
         ldx #f_vy - f_vel
         jsr fadd
+fburn   lda f_fuel              ; burn fuel
+        sec
+        sbc #F_BURN
+        sta f_fuel
+        lda f_fuel+1
+        sbc #0
+        sta f_fuel+1
+        bcs fnothrust
+        lda #0
+        sta f_fuel
+        sta f_fuel+1
 fnothrust
         lda f_vy
         sec
@@ -210,7 +235,9 @@ fly_contact
         sta f_floor
         lda f_mode
         cmp #CRASHED
-        beq fsit
+        bne fnocrash
+        jmp fsit
+fnocrash
         lda f_alt+1             ; touching: alt <= floor * 256
         cmp f_floor
         bcc ftouch
@@ -219,7 +246,14 @@ fly_contact
         beq ftouch
 fabove  lda #FLYING
         sta f_mode
-        jmp fview
+        lda f_alt+1             ; high enough for a landing to count
+        sec
+        sbc f_floor
+        cmp #F_ARM
+        bcc +
+        lda #1
+        sta f_armed
++       jmp fview
 ftouch  lda f_mode
         bne fsit                ; landed stays landed
         lda f_vy                ; soft enough: vy >= -F_LANDVY ...
@@ -258,7 +292,22 @@ ftouch  lda f_mode
         bne fcrash
         lda #LANDED
         sta f_mode
-        bne fsit
+        lda f_armed             ; score: +100 once per flight
+        bne fscore
+        jmp fsit
+fscore
+        lda #0
+        sta f_armed
+        ldx #2                  ; the hundreds digit of the five
+-       inc f_score,x
+        lda f_score,x
+        cmp #10
+        bcc fsit
+        lda #0
+        sta f_score,x
+        dex
+        bpl -
+        jmp fsit
 fcrash  lda #CRASHED
         sta f_mode
         lda #F_CRASH
@@ -271,6 +320,22 @@ fsit    lda f_floor             ; on the ground, at rest
 -       sta f_vel,x
         dex
         bpl -
+        lda f_mode              ; standing on the pad refuels
+        cmp #LANDED
+        bne fview
+        lda f_fuel
+        clc
+        adc #F_REFUEL
+        sta f_fuel
+        lda f_fuel+1
+        adc #0
+        sta f_fuel+1
+        cmp #>F_FUELMAX
+        bcc fview
+        lda #<F_FUELMAX
+        sta f_fuel
+        lda #>F_FUELMAX
+        sta f_fuel+1
 fview   lda f_alt+1             ; camera: follows the craft, not below F_CAMFLOOR
         clc
         adc #C_BELOW
@@ -361,4 +426,7 @@ f_zfrac .byte 0
 f_mode  .byte 0
 f_timer .byte 0
 f_floor .byte 0
+f_fuel  .word 0
+f_score .fill 5                 ; decimal digits, most significant first
+f_armed .byte 0
 f_below .byte 0

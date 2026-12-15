@@ -128,6 +128,7 @@ joyval  = $cc           ; this frame's pressed directions, 1 bits
 .fi
 .if FLY
         jsr fly_start
+        jsr panel_init
 .fi
 
 main_loop
@@ -146,6 +147,9 @@ main_loop
         jsr draw_land
 .if CRAFT
         jsr craft_draw
+.fi
+.if FLY
+        jsr panel_draw
 .fi
 .if COUNTER
         jsr fps_draw
@@ -896,6 +900,7 @@ scryhi  .fill NPOINTS
         .include "craft.asm"
 .if FLY
         .include "fly.asm"
+        .include "panel.asm"
 .fi
         .cerror * > $6000, "the craft code overlaps the bitmap at $6000"
 .fi

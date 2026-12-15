@@ -9,7 +9,7 @@ and colour with ref/lander.py.
 --craft (with --view=d --cut=5) adds the craft: CRAFT=1 build, the same joystick, and
 the sprites are compared too (default frames: 2 40 41).
 --fly (with --view=d --cut=5) flies it: FLY=1 build, "fire + up" held from the pad on
-(default frames: 1 40 90).
+(default frames: 1 40 90); the panel is compared too.
 
 Needs x64sc: on Linux with xvfb-run on the PATH; elsewhere x64sc from the environment
 variable X64SC, the PATH or the VICE folder of the development machine (started once per
@@ -163,6 +163,9 @@ def main():
         screen = L.cells(cls) if cells else [0 if i >= 1000 - 40 * L.CUTROWS else L.CELL[L.LAND] for i in range(1000)]
         if craft:
             want = SH.screen_image(img, screen, cam["yaw"], cam["tilt"], below if fly else SH.BELOW)
+            if fly:
+                import lander_panel as PN
+                PN.paint(want, *PN.panel(cam))
         else:
             colours = L.colour_image(img, screen)
             want = [[colours[y // 2][x // 2] for x in range(320)] for y in range(200)]

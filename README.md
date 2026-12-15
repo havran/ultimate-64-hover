@@ -563,7 +563,7 @@ shadow's two triangles.
 - **Camera**: follows the craft and never goes below height 140; nearer the ground the
   craft moves down on the screen to its shadow, drawn from the steeper angle (up to
   100 below the camera).
-- There is no panel yet: no fuel, height or speed readout (next stages).
+- The panel with fuel, height, speeds and score is in step 6.
 
 `run_fly_test.py` (py65): 1221 frames with 2 landings, 7 crashes (falling, hard,
 sliding, tilted, on hills, into the sea) and 7 new starts; state, sprite height,
@@ -573,6 +573,37 @@ VICE: `python vice/run_lander_vice.py --fly --cells --view=d --cut=5`, 0 wrong p
 standing, climbing and high up (the flashing after a crash is not in this check). Real
 Ultimate 64-II, `$d031` = `$8f`: 50 frames/s synced, 84 free running on the pad; flown
 through the API: take off, flight, crash and new start. NTSC has not been tried.
+
+## Lander: krok 6, the panel (`lander_fly.prg`)
+
+Stage 4 of `PLAN_LANDER.md`. Spec `ref/lander_panel.py`, code `panel.asm`.
+
+- The panel stands in the five character rows that the landscape does not draw (bitmap
+  rows 20 to 24), so it needs no raster split and is double buffered like the picture.
+  Text is a 3 x 5 font in multicolor pixels, one glyph per cell, always pixel value `%10`:
+  the colour is the low nibble of the cell's screen RAM and can change every frame.
+- **FUEL** bar (20 cells, 80 pixels): green, then yellow, then red. Fire burns fuel
+  (2560 units, 5 per frame: about 10 s of fire). With an empty tank the engine is dead,
+  no thrust at all. Standing on the pad refuels (16 per frame). A new start after a
+  crash has a full tank.
+- **ALT** is the height above the ground in world units (0 to 175).
+- **HSP** is the faster of the two horizontal speeds / 8, **VSP** the vertical speed / 4
+  with an arrow; both turn red when the craft is too fast to land (HSP over 75, falling
+  faster than 50).
+- **SCORE**: 100 points for each landing on the pad, once per flight, and only when the
+  craft went at least 30 units above the ground (a small hop does not count). A crash
+  keeps the score. It wraps at 100000.
+- Cost: 22 k cycles per frame more than without the panel (py65 average 709 480 against
+  687 180, worst frame 776 104 against 764 567). That is 62 % of a PAL frame at 64 MHz
+  and 82 % at 48 MHz in the worst frame (estimates, no badlines or sprite fetches).
+- `run_fly_test.py` (py65): 1707 frames exact, now with the panel's bitmap and screen
+  RAM, 5 landings, 9 crashes, refuelling, an empty tank, the score and its wrap. The
+  self test breaks gravity, steering, fuel burn and one font pixel and sees each.
+  VICE `--fly`: 0 wrong pixels in frames 1, 40 and 90 including the panel. Real Ultimate
+  64-II (`$8F`): 50 frames/s synced, 83 free running; the panel in both buffers (bitmap
+  and screen RAM) read through the API equals the reference, and the fuel falls while
+  fire is held. The red and green numbers have not been seen in motion on the real
+  screen (only in VICE).
 
 ## Notes
 

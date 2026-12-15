@@ -10,6 +10,7 @@ hills and the pad in every wrong way, and starts again after a crash.
 import run_craft_test as CT
 import lander as L
 import lander_fly as F
+import lander_panel as PN
 import lander_ship as SH
 
 LT, R, T, JT = CT.LT, CT.R, CT.T, CT.JT
@@ -33,6 +34,9 @@ def state(m):
         s[k] = v - 65536 if v >= 32768 else v
     for k, label in (("yaw", "c_yaw"), ("tilt", "c_tilt"), ("mode", "f_mode"), ("timer", "f_timer")):
         s[k] = mem[lb[label]]
+    s["fuel"] = word(lb["f_fuel"])
+    s["score"] = int("".join(str(d) for d in mem[lb["f_score"]:lb["f_score"] + 5]))
+    s["armed"] = mem[lb["f_armed"]]
     return s
 
 
@@ -49,8 +53,12 @@ def poke(m, s):
     put("f_zfrac", s["z"], 1)
     for k in ("alt", "vx", "vz", "vy"):
         put("f_" + k, s[k], 2)
-    for k, label in (("yaw", "c_yaw"), ("tilt", "c_tilt"), ("mode", "f_mode"), ("timer", "f_timer")):
+    for k, label in (("yaw", "c_yaw"), ("tilt", "c_tilt"), ("mode", "f_mode"), ("timer", "f_timer"),
+                     ("armed", "f_armed")):
         put(label, s[k], 1)
+    put("f_fuel", s["fuel"], 2)
+    for i, ch in enumerate("%05d" % s["score"]):
+        mem[lb["f_score"] + i] = int(ch)
 
 
 def check(m, s, n):
@@ -64,12 +72,15 @@ def check(m, s, n):
             raise AssertionError("frame %d: %s is %d, want %d" % (n, name, mem[lb[name]], value))
     if LT.corners(m) != list(L.corners(F.cam_x(s), F.cam_z(s), camh)):
         raise AssertionError("frame %d: corners differ" % n)
+    pbits, pscreen = PN.panel(s)
     want = bytes(R.to_bitmap(img))
+    assert len(want) == 8000 and not any(want[6400:]), "the landscape must leave the panel rows alone"
+    want = want[:6400] + pbits
     base = mem[T.BACKHI] << 8
     if bytes(mem[base:base + 8000]) != want:
         raise AssertionError(T.diff_report("frame %d" % n, bytes(mem[base:base + 8000]), want))
     back = LT.SCREENS[1 if mem[T.BACKHI] == 0xE0 else 0]
-    m.screens[back] = L.cells(cls)
+    m.screens[back] = L.cells(cls)[:800] + pscreen
     for a in LT.SCREENS:
         if list(mem[a:a + 1000]) != m.screens[a]:
             raise AssertionError("frame %d: screen RAM $%04x differs" % (n, a))
@@ -113,7 +124,7 @@ class Flight:
         start = F.fly_start()
         self.place(x=start["x"], z=start["z"], alt=F.STARTALT + height, mode=F.FLYING, timer=0,
                    vx=changes.pop("vx", 0), vz=changes.pop("vz", 0), vy=changes.pop("vy", 0),
-                   yaw=changes.pop("yaw", 0), tilt=changes.pop("tilt", 0))
+                   yaw=changes.pop("yaw", 0), tilt=changes.pop("tilt", 0), **changes)
 
     def expect(self, mode, what):
         assert self.s["mode"] == mode, "%s: mode %d, want %d (frame %d, %s)" % (what, self.s["mode"], mode,
@@ -135,8 +146,21 @@ def scripted(machine):
     f.run(0, 10)
     f.run(FIRE, 25)
     f.expect(F.FLYING, "take off")
+    f.run(FIRE, 25)
+    assert f.s["armed"] == 1, "not high enough to count"
     f.run(brake, 200, until=landed)
     f.expect(F.LANDED, "gentle hop")
+    assert f.s["score"] == F.LAND_SCORE and f.s["armed"] == 0, "no score for the landing"
+    f.run(FIRE, 6)                                      # a hop too low to count
+    f.run(brake, 200, until=landed)
+    f.expect(F.LANDED, "low hop")
+    assert f.s["score"] == F.LAND_SCORE, "scored for a low hop"
+    f.place(fuel=1000)                                  # refuelling on the pad, up to the top
+    f.run(0, 5)
+    assert f.s["fuel"] == 1000 + 5 * F.REFUEL
+    f.place(fuel=F.FUEL_MAX - 20)
+    f.run(0, 3)
+    assert f.s["fuel"] == F.FUEL_MAX
     f.run(FIRE, 45)
     for d in (UP, UP | RIGHT, RIGHT, DOWN | RIGHT, DOWN, DOWN | LEFT, LEFT, UP | LEFT, UP):
         f.run(FIRE | d, 10)
@@ -154,6 +178,24 @@ def scripted(machine):
     f.over_pad(128, vy=-150)
     f.run(0, 3)
     f.expect(F.LANDED, "soft touch")
+    f.over_pad(128, vy=-150, score=99900, armed=1)      # the score wraps round at 100000
+    f.run(0, 3)
+    f.expect(F.LANDED, "soft touch with a score")
+    assert f.s["score"] == 0, f.s["score"]
+    f.over_pad(60 * 256, fuel=3 * F.FUEL_BURN + 2)      # the tank runs dry: the engine dies
+    f.run(FIRE | UP, 300, until=crashed)
+    f.expect(F.CRASHED, "empty tank")
+    assert f.s["fuel"] == 0 and f.s["score"] == 0
+    f.run(FIRE, F.CRASH_FRAMES)
+    f.expect(F.LANDED, "start again")
+    assert f.s["fuel"] == F.FUEL_MAX, "a new start has a full tank"
+    f.over_pad(128, vy=-150, score=700, armed=1)
+    f.run(0, 3)
+    f.over_pad(128, vy=-300, score=700, armed=1)        # a crash keeps the score
+    f.run(0, 2)
+    f.expect(F.CRASHED, "hard touch with a score")
+    f.run(0, F.CRASH_FRAMES)
+    assert f.s["score"] == 700 and f.s["armed"] == 0, f.s["score"]
     f.over_pad(128, vy=-300)
     f.run(0, 2)
     f.expect(F.CRASHED, "hard touch")
@@ -196,9 +238,11 @@ def high_or_low(want):
 
 
 def selftest():
-    print("self test: broken gravity and broken steering, expect mismatches")
+    print("self test: broken gravity, steering, fuel burn and font, expect mismatches")
     for what, label, offset, old, new in (("gravity", "fnothrust", 5, F.GRAVITY, F.GRAVITY + 1),
-                                          ("steering", "c_dir", 1, 0, 128)):
+                                          ("steering", "c_dir", 1, 0, 128),
+                                          ("fuel burn", "fburn", 5, F.FUEL_BURN, F.FUEL_BURN + 1),
+                                          ("font", "p_font", 8 * 5 + 1, 0xA8, 0xA0)):
         m = build("fly_broken")
         a = m.labels[label] + offset
         assert m.mem[a] == old, (what, m.mem[a])
