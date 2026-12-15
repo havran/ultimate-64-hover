@@ -689,8 +689,18 @@ Stage 4 of `PLAN_LANDER.md`. Spec `ref/lander_panel.py`, code `panel.asm`.
 - `run_fly_test.py` (py65): 1778 frames exact with the objects (bitmap and screen RAM),
   all four kinds, in the fog and out of it, boxes with 2 and 3 faces, pyramid shapes with 1,
   2 and 3 faces; the self test breaks the shade of a box and of a tree and sees both. VICE
-  `--fly --view=d --cut=5 --cells`: frames 1, 40 and 90: 0 wrong pixels. Ultimate 64-II:
-  see the end of this section.
+  `--fly --view=d --cut=5 --cells`: frames 1, 40 and 90: 0 wrong pixels.
+- **Worst case on the Ultimate 64-II** (`$D031` = `$8F`, `measure_positions.ps1`: it pokes the
+  camera position and holds the craft there while counting frames, free running). Positions
+  were picked in py65 from 80 camera positions with many objects in view; the worst is a low
+  camera (craft height 85) with 12 objects: 952 680 cycles at 1 MHz. Measured on the
+  machine: 64.0 frames/s there (64.5 and 65.2 in the next two worst), 69.2 at a median
+  position, 78.3 at the cheapest; the same worst position with a high camera (175) 85.5.
+  py65 cycles times these rates give about 61 MHz effective in both the worst and the
+  cheapest case. So PAL (50) has about 22 % spare in the worst position found and NTSC
+  (60) about 6 %. Not covered: it is a sample of 80 positions, the 990 067 cycle frame of the
+  flight test (about 61 frames/s at that speed, estimate) was not placed on the machine, and
+  the poking itself was not separated out.
 
 ## Notes
 
