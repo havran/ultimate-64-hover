@@ -138,7 +138,12 @@ def frame_angles(n):
 BAYER = ((0, 2), (3, 1))
 
 
+TWO = 16        # levels TWO + k, k = 0..4: black and colour %11 only, k of 4 pixels in 4 are %11
+
+
 def dither(level, x, y):
+    if level >= TWO:
+        return 3 if BAYER[y & 1][x & 1] < level - TWO else 0
     return (level >> 2) + (1 if BAYER[y & 1][x & 1] < (level & 3) else 0)
 
 

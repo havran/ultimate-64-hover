@@ -36,28 +36,32 @@ def setup(tilesx=None, tilesz=None, cy=None, camh=None, fogrows=None, cutrows=No
 
 
 def objects_tables(out):
-    """Faces of the objects for objects.asm: face ids 0.. for the box, then the pyramid."""
-    assert OB.INSET == 4 and OB.NSLOTS == 8 and OB.BOX == 1 and OB.PYR == 2
-    rows = []
-    first = {}
-    for kind in (OB.BOX, OB.PYR):
-        first[kind] = len(rows)
-        for names, level, test in OB.FACES[kind]:
-            rows.append((len(names), level, {None: 0, "L": 1, "R": 2}[test], OB.CLASS[kind] << 4,
-                         [OB.SLOT[n] for n in names]))
-    out.append("OB_BOXFACE = %d" % first[OB.BOX])
-    out.append("OB_PYRFACE = %d" % first[OB.PYR])
-    out.append("OB_NFACES = %d" % len(rows))
-    out.append("OB_BOXH = %d" % OB.HEIGHT[OB.BOX])
-    out.append("OB_PYRH = %d" % OB.HEIGHT[OB.PYR])
-    # the objects of each map row as (x, kind) pairs: olist, with the row's first entry in
-    # ostart_lo/hi and its number of entries in ocount (objects.asm scans one row per tile row)
+    """Faces of the objects for objects.asm. Face tables fc_* (all kinds one after the other),
+    kind tables ok* (index 0 unused): first face, end, height, footprint shift (bit 7 set: 4,
+    clear: 2) and shape. The objects of each map row are (x, kind) pairs in olist, the row's
+    first entry in ostart_lo/hi and the number of entries in ocount."""
+    assert OB.NSLOTS == 8 and OB.KINDS == (1, 2, 3, 4)
+    rows, first, end = [], [0], [0]
+    for kind in OB.KINDS:
+        sp = OB.SPEC[kind]
+        first.append(len(rows))
+        for names, tone, test in OB.FACES[sp["shape"]]:
+            rows.append((len(names), sp[tone], OB.TESTS[test], [OB.SLOT[n] for n in names]))
+        end.append(len(rows))
+    assert all(OB.SPEC[k]["inset"] in (2, 4) for k in OB.KINDS) and OB.TWO == 16
+    out.append("TWO_COLOUR = %d" % OB.TWO)
+    out.append(bytes_block("okfirst", first))
+    out.append(bytes_block("okend", end))
+    out.append(bytes_block("okh", [0] + [OB.SPEC[k]["height"] for k in OB.KINDS]))
+    out.append(bytes_block("okmore", [0] + [0x80 if OB.SPEC[k]["inset"] == 4 else 0 for k in OB.KINDS]))
+    out.append(bytes_block("okshape", [0] + [OB.SPEC[k]["shape"] for k in OB.KINDS]))
     entries, start, count = [], [], []
     for z in range(L.MAPN):
         row = [(x, v) for x, v in enumerate(OB.OMAP[z]) if v]
         start.append(len(entries) * 2)
         count.append(len(row))
         entries += row
+    assert len(entries) * 2 < 65536
     out.append(bytes_block("ocount", count))
     out.append(bytes_block("ostart_lo", [a & 255 for a in start]))
     out.append(bytes_block("ostart_hi", [a >> 8 for a in start]))
@@ -65,9 +69,8 @@ def objects_tables(out):
     out.append(bytes_block("fc_n", [r[0] for r in rows]))
     out.append(bytes_block("fc_level", [r[1] for r in rows]))
     out.append(bytes_block("fc_test", [r[2] for r in rows]))
-    out.append(bytes_block("fc_cls", [r[3] for r in rows]))
     for i in range(4):
-        out.append(bytes_block("fc_v%d" % i, [r[4][i] if i < r[0] else 0 for r in rows]))
+        out.append(bytes_block("fc_v%d" % i, [r[3][i] if i < r[0] else 0 for r in rows]))
 
 
 def main(tilesx=None, tilesz=None, cy=None, camh=None, fogrows=None, cutrows=None):
@@ -86,7 +89,7 @@ def main(tilesx=None, tilesz=None, cy=None, camh=None, fogrows=None, cutrows=Non
         out.append("%s = %d" % (name, value))
     assert L.MAPN == 64, "row pointers assume 64 corners per map row"
 
-    common_tables(out)
+    common_tables(out, OB.TWO + 5)
     # slope table of poly16.asm, as in gen_ship.py
     out.append(bytes_block("qrowlo", [(dy & 3) << 6 for dy in range(32)]))
     out.append(bytes_block("qrowhi", [0x80 + (dy >> 2) for dy in range(32)]))
@@ -123,7 +126,7 @@ def main(tilesx=None, tilesz=None, cy=None, camh=None, fogrows=None, cutrows=Non
     out.append(bytes_block("pathxhi", [p[0] >> 8 for p in pts]))
     out.append(bytes_block("pathzlo", [p[1] & 255 for p in pts]))
     out.append(bytes_block("pathzhi", [p[1] >> 8 for p in pts]))
-    out.append(bytes_block("cellbyte", [L.CELL[k] for k in (L.LAND, L.SEA, L.PAD, OB.CLS_BOX, OB.CLS_PYR)]))
+    out.append(bytes_block("cellbyte", [L.CELL[k] for k in (L.LAND, L.SEA, L.PAD)]))
     objects_tables(out)
     # cells whose centre pixel 4c+2 lies in [left, right): c in [xc1[left], xc1[right])
     out.append(bytes_block("xc1", [(x + 1) >> 2 for x in range(L.W + 1)]))

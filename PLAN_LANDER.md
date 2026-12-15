@@ -43,12 +43,12 @@ vysoko. Rastrový delič netreba. Spec v `ref/lander_panel.py`, kód v `panel.as
 Neskôr: hover spaľuje 20 jednotiek za snímku z 20480 (asi 20 s), bočný ťah štvrtinu,
 a za loďou lietajú výfukové bodky (sprajty 4 až 7, `ref/lander_plume.py`, `plume.asm`).
 
-Etapa 5 (prototyp) je hotová v py65 a VICE, na Ultimate ešte nie: kváder a ihlan na plochých
-dlaždiciach, 179 objektov na mape, kreslené hneď po svojej dlaždici (`ref/lander_objects.py`,
-`objects.asm`). Cena je okolo 11 000 (kváder) a 14 000 cyklov (ihlan) na 1 MHz; najhoršia
-snímka 869 769 cyklov. Farby buniek spôsobujú kolízie na okrajoch objektov (obe triedy
-zdieľajú hnedú s krajinou); čisté riešenie je vlastný dither v čiernej a svetlozelenej.
-Čo zostáva: stromy a veže, lacnejšie vyradenie ihlanových stien, kolízia lode s objektom.
+Etapa 5 je hotová v py65 a VICE: kváder, ihlan, veža a strom na plochých dlaždiciach,
+179 objektov na mape, kreslené hneď po svojej dlaždici (`ref/lander_objects.py`,
+`objects.asm`). Objekty sa kreslia dvoma globálnymi farbami (čierna a svetlozelená, 5 tónov),
+takže nemenia farby buniek a na okrajoch nevznikajú kolízie s krajinou. Cena na 1 MHz:
+kváder okolo 16 000, ihlan 15 000, veža 20 000, strom 11 000 cyklov; najhoršia snímka
+864 822 cyklov. Zostáva: kolízia lode s objektom, lacnejšie kreslenie, strely a nepriatelia.
 
 ## Kľúčové rozhodnutie: kamera sa neotáča
 
@@ -67,7 +67,7 @@ a nakoniec skúška na stroji.
 | 2 | Loď: vlastný model, otáčanie (smer a náklon), kreslenie do krajiny na správnom mieste v poradí radov, tieň na zemi | loď je vidno, nekazí poradie s krajinou |
 | 3 | Fyzika: ťah, gravitácia, zotrvačnosť; výška zeme pod loďou, pristátie na ploche, náraz | dá sa vzlietnuť, preletieť a pristáť |
 | 4 | Panel v odrezanom spodku: palivo, výška, rýchlosť, skóre (hires alebo farby buniek) | čísla sedia s letom |
-| 5 | Objekty na zemi (kváder, ihlan; neskôr stromy, veže) kreslené s radom, v ktorom stoja | nepreblikávajú cez kopce (prototyp hotový, py65 a VICE) |
+| 5 | Objekty na zemi (kváder, ihlan, veža, strom) kreslené s radom, v ktorom stoja | nepreblikávajú cez kopce (hotové, py65 a VICE) |
 | 6 | Strely, častice, nepriatelia, ciele misie | dá sa hrať |
 | 7 | Zvuky (SID) | motor, výstrel, výbuch |
 | 8 | Väčší svet: mapa v REU alebo výšky počítané za behu; NTSC; ladenie na stroji | svet sa neopakuje každých 64 dlaždíc |

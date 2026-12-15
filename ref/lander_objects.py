@@ -1,35 +1,44 @@
-"""Reference for the objects on the ground (stage 5 of PLAN_LANDER.md): boxes and
-pyramids standing on flat tiles. lander.asm / objects.asm must match it bit for bit.
+"""Reference for the objects on the ground (stage 5 of PLAN_LANDER.md): boxes, pyramids,
+towers and trees standing on flat tiles. lander.asm / objects.asm must match it bit for bit.
 
-An object stands on one tile. Its footprint is the tile shrunk to 7/8 about the
-crossing of the diagonals (done on the projected corners, so there is no extra
-perspective maths), its height is the world height times the 1/z of the corner's
-tile row (vertical edges stay vertical on the screen, the camera does not rotate).
-The object is drawn right after its tile, so everything that is further away is
-behind it and the next rows are drawn over it, like the landscape.
+An object stands on one tile. Its footprint is the tile shrunk about the crossing of the
+diagonals (done on the projected corners, so there is no extra perspective maths), its
+height is the world height times the 1/z of the corner's tile row (vertical edges stay
+vertical on the screen, the camera does not rotate). The object is drawn right after its
+tile, so everything further away is behind it and the next rows are drawn over it.
 
-Faces are drawn clockwise on screen; a face that points away draws nothing (the
-filler takes the side of an edge from its direction). A box skips its left or right
-face with one compare of the x of the near and far corner (the same result, for
-less work); a pyramid leaves all three to the filler.
+Four kinds, two shapes: a box shape (front, top, left and right face) and a pyramid shape
+(apex above the middle; front, left and right face). Tower = a tall, narrow box,
+tree = a narrow pyramid.
 
-The map of objects is OMAP[z][x] = 0 (none), BOX or PYR, indexed like TMAP. Cell
-colours: every face has the class of its object, so the cell of a box is red even
-over green land.
+Faces are drawn clockwise on screen. A box skips its left or right face with one compare
+of the x of the near and far corner; a pyramid skips a side face whose triangle is not
+clockwise (cross product of 8 bit differences, two multiplies). The filler would draw
+nothing for those faces anyway, the tests only save work.
+
+Colour: objects change no cell colours. They are drawn in two global colours only, the
+background (black) and colour RAM (light green), with a 2 x 2 ordered dither of 5 tones:
+level 16 + k, k = 0 (all black) .. 4 (all green), see raster.dither(). The land keeps its
+own cell colours, so there is no colour clash at the edges. Fog fades k to black like it
+does for the land.
+
+The map: OMAP[z][x] = 0 (none) or a kind, indexed like TMAP.
 """
 import lander as L
 import raster as R
 import scene as S
 
-BOX, PYR = 1, 2
-CLS_BOX, CLS_PYR = 3, 4                 # cell classes (the landscape has LAND, SEA, PAD)
-HEIGHT = {BOX: 30, PYR: 44}             # world units; a tile is 32 wide
-LEVEL_FRONT, LEVEL_TOP, LEVEL_LEFT, LEVEL_RIGHT = 6, 8, 7, 4
-INSET = 4                               # diagonal >> INSET on each side: 7/8 of the tile
-# both classes are brown (%01) and orange (%10): the land's brown is shared, so there are
-# fewer colour clashes at the edges of an object
-CELL = {CLS_BOX: L.BROWN << 4 | L.ORANGE, CLS_PYR: L.BROWN << 4 | L.ORANGE}
-L.CELL.update(CELL)                     # cells() and wrong_pixels() know the new classes
+BOX, PYR, TOWER, TREE = 1, 2, 3, 4
+KINDS = (BOX, PYR, TOWER, TREE)
+# shape, world height (a tile is 32 wide), footprint shift (4: 7/8 of the tile, 2: 1/2) and
+# the tone k (0..4) of each face
+BOXSHAPE, PYRSHAPE = 0, 1
+SPEC = {BOX: dict(shape=BOXSHAPE, height=30, inset=4, front=2, top=4, left=3, right=1),
+        PYR: dict(shape=PYRSHAPE, height=44, inset=4, front=3, left=4, right=1),
+        TOWER: dict(shape=BOXSHAPE, height=64, inset=2, front=1, top=3, left=2, right=0),
+        TREE: dict(shape=PYRSHAPE, height=40, inset=2, front=2, left=3, right=1)}
+TWO = R.TWO                             # levels from here on are the two colour dither
+
 
 # ---------------------------------------------------------------- the map
 SPREAD = 6          # a tile is flat enough if its four corners differ by at most this
@@ -58,7 +67,7 @@ def _map(min_dist):
         if any(omap[(z + dz) & L.MASK][(x + dx) & L.MASK]
                for dz in range(-min_dist + 1, min_dist) for dx in range(-min_dist + 1, min_dist)):
             continue
-        omap[z][x] = BOX if (i >> 3) & 1 else PYR
+        omap[z][x] = KINDS[(i >> 3) & 3]
     return omap
 
 
@@ -77,18 +86,17 @@ def row_recips(camz):
 
 def points(sx, sy, k, c, rf, rb, kind):
     """Screen points of the object on tile (k, c): footprint b0 (front left), b1 (back
-    left), b2 (back right), b3 (front right), then the tops t0..t3 or the apex."""
+    left), b2 (back right), b3 (front right), then the tops t0..t3 or the apex a."""
     n = L.TILESX + 1
     fl = k * n + c
     fr, bl, br = fl + 1, fl + n, fl + n + 1
-    h = HEIGHT[kind]
+    sp = SPEC[kind]
+    h, sh = sp["height"], sp["inset"]
     out = {}
-    for name, a, b, near in (("b0", fl, br, True), ("b2", br, fl, False)):
-        out[name] = (sx[a] + ((sx[b] - sx[a]) >> INSET), sy[a] + ((sy[b] - sy[a]) >> INSET))
-    for name, a, b in (("b1", bl, fr), ("b3", fr, bl)):
-        out[name] = (sx[a] + ((sx[b] - sx[a]) >> INSET), sy[a] + ((sy[b] - sy[a]) >> INSET))
+    for name, a, b in (("b0", fl, br), ("b2", br, fl), ("b1", bl, fr), ("b3", fr, bl)):
+        out[name] = (sx[a] + ((sx[b] - sx[a]) >> sh), sy[a] + ((sy[b] - sy[a]) >> sh))
     hf, hb = h * rf >> 8, h * rb >> 8
-    if kind == BOX:
+    if sp["shape"] == BOXSHAPE:
         for i, hh in ((0, hf), (1, hb), (2, hb), (3, hf)):
             x, y = out["b%d" % i]
             out["t%d" % i] = (x, y - hh)
@@ -98,43 +106,59 @@ def points(sx, sy, k, c, rf, rb, kind):
     return out
 
 
-# faces in drawing order: (corner names, level, visibility test); "L" draws the face if
-# b1.x < b0.x, "R" if b2.x > b3.x, None always. In the 6502 tables a point is a slot:
+# faces in drawing order: (corner names, which tone of SPEC, visibility test). Tests: "L"
+# draws a box face if b1.x < b0.x, "R" if b2.x > b3.x; "C" draws a pyramid face if its first
+# three points are clockwise; None always. In the 6502 tables a point is a slot:
 # b0..b3 = 0..3, t0..t3 = 4..7, the apex a = 4.
-FACES = {BOX: [(("t0", "t3", "b3", "b0"), LEVEL_FRONT, None),
-               (("t0", "t1", "t2", "t3"), LEVEL_TOP, None),
-               (("t1", "t0", "b0", "b1"), LEVEL_LEFT, "L"),
-               (("t3", "t2", "b2", "b3"), LEVEL_RIGHT, "R")],
-         PYR: [(("b0", "a", "b3"), LEVEL_FRONT, None),
-               (("b1", "a", "b0"), LEVEL_LEFT, None),
-               (("b3", "a", "b2"), LEVEL_RIGHT, None)]}
-CLASS = {BOX: CLS_BOX, PYR: CLS_PYR}
+FACES = {BOXSHAPE: [(("t0", "t3", "b3", "b0"), "front", None),
+                    (("t0", "t1", "t2", "t3"), "top", None),
+                    (("t1", "t0", "b0", "b1"), "left", "L"),
+                    (("t3", "t2", "b2", "b3"), "right", "R")],
+         PYRSHAPE: [(("b0", "a", "b3"), "front", None),
+                    (("b1", "a", "b0"), "left", "C"),
+                    (("b3", "a", "b2"), "right", "C")]}
 SLOT = {"b0": 0, "b1": 1, "b2": 2, "b3": 3, "t0": 4, "t1": 5, "t2": 6, "t3": 7, "a": 4}
 NSLOTS = 8
+TESTS = {None: 0, "L": 1, "R": 2, "C": 3}
+
+
+def cross(p0, p1, p2):
+    """> 0 if p0, p1, p2 run clockwise on the screen (y down). The 6502 subtracts the low
+    bytes, so every difference must fit a signed byte."""
+    d = (p1[0] - p0[0], p1[1] - p0[1], p2[0] - p0[0], p2[1] - p0[1])
+    assert all(-127 <= v <= 127 for v in d), d
+    return d[0] * d[3] - d[2] * d[1]
 
 
 def faces(p, kind):
-    """(points, level, class) in drawing order."""
+    """(points, tone) in drawing order."""
+    sp = SPEC[kind]
     out = []
-    for names, level, test in FACES[kind]:
+    for names, tone, test in FACES[sp["shape"]]:
+        pts = [p[n] for n in names]
         if test == "L" and not p["b1"][0] < p["b0"][0]:
             continue
         if test == "R" and not p["b2"][0] > p["b3"][0]:
             continue
-        out.append(([p[n] for n in names], level, CLASS[kind]))
+        if test == "C" and not cross(*pts[:3]) > 0:
+            continue
+        out.append((pts, sp[tone]))
     return out
 
 
-SEEN = set()    # what the frames drawn so far covered (kind, fog step 16 or less, faces drawn)
+SEEN = set()    # what the frames drawn so far covered (kind, in the fog, tones of the faces drawn)
 
 
-def draw(img, owner, p, kind, q):
-    """Draw the object into img; q is the fog step of its tile row."""
+def draw(img, p, kind, q):
+    """Draw the object into img; q is the fog step of its tile row. The cell classes of the
+    pixels stay as they are."""
     fs = faces(p, kind)
-    SEEN.add((kind, q < 16, len(fs), tuple(l for _, l, _ in fs)))
-    for pts, level, cls in fs:
-        owner[0] = cls
-        S.draw_poly(img, pts, L.fogged(level, q), bottom=L.view_bottom())
+    SEEN.add((kind, q < 16, tuple(t for _, t in fs)))
+    keep = [list(r.cls) for r in img]
+    for pts, tone in fs:
+        S.draw_poly(img, pts, TWO + L.fogged(tone, q), bottom=L.view_bottom())
+    for r, cls in zip(img, keep):
+        r.cls[:] = cls
 
 
 def after_tile(camx, camz, sx, sy):
@@ -146,7 +170,7 @@ def after_tile(camx, camz, sx, sy):
     def hook(k, c, img, owner):
         kind = OMAP[(tz + k) & L.MASK][(tx - L.TILESX // 2 + c) & L.MASK]
         if kind:
-            draw(img, owner, points(sx, sy, k, c, rr[k], rr[k + 1], kind), kind, L.fog_step(k, fz))
+            draw(img, points(sx, sy, k, c, rr[k], rr[k + 1], kind), kind, L.fog_step(k, fz))
     return hook
 
 
@@ -159,5 +183,4 @@ def visible(camx, camz):
 
 
 if __name__ == "__main__":
-    print("objects on the map:", count(), "boxes", sum(r.count(BOX) for r in OMAP),
-          "pyramids", sum(r.count(PYR) for r in OMAP))
+    print("objects on the map:", count(), {k: sum(r.count(k) for r in OMAP) for k in KINDS})

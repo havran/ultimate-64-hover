@@ -43,7 +43,6 @@ OBJECTS = FLY               ; boxes and pyramids on the ground (objects.asm)
         .endweak
         .cerror FLY && !CRAFT, "flying needs the craft"
         .cerror CRAFT && !JOY, "the craft needs the joystick camera"
-        .cerror OBJECTS && !CELLS, "the objects have their own cell colours"
 COLOR   = 1                     ; fill.asm: column range per character row
 
 ; ------------------------------------------------------------ zero page (from $80)

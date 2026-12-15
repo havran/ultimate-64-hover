@@ -24,7 +24,7 @@ def pattern(level, parity):
     return v
 
 
-def common_tables(out):
+def common_tables(out, levels=R.MAXLEVEL + 1):
     """Tables shared by the cube and the ship scene."""
     squares = [i * i // 4 for i in range(512)]
     negsq = [(i - 255) * (i - 255) // 4 for i in range(512)]
@@ -50,8 +50,8 @@ def common_tables(out):
     out.append(bytes_block("xlm", [(0xFF, 0x3F, 0x0F, 0x03)[x & 3] for x in range(R.W + 1)]))
     out.append(bytes_block("xcr", [max(x - 1, 0) >> 2 for x in range(R.W + 1)]))
     out.append(bytes_block("xrm", [(0xC0, 0xF0, 0xFC, 0xFF)[(x - 1) & 3] for x in range(R.W + 1)]))
-    out.append(bytes_block("pat_even", [pattern(l, 0) for l in range(R.MAXLEVEL + 1)]))
-    out.append(bytes_block("pat_odd", [pattern(l, 1) for l in range(R.MAXLEVEL + 1)]))
+    out.append(bytes_block("pat_even", [pattern(l, 0) for l in range(levels)]))
+    out.append(bytes_block("pat_odd", [pattern(l, 1) for l in range(levels)]))
 
 
 def main():
