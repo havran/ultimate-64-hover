@@ -73,7 +73,7 @@ def static_labels():
 
 
 def height_above_ground(s):
-    return (s["alt"] >> 8) - (F.ground_height(s) + F.GEAR)
+    return (s["alt"] >> 8) - (F.floor_height(s) + F.GEAR)
 
 
 def panel(s):

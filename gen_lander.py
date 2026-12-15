@@ -40,21 +40,21 @@ def objects_tables(out):
     kind tables ok* (index 0 unused): first face, end, height, footprint shift (bit 7 set: 4,
     clear: 2) and shape. The objects of each map row are (x, kind) pairs in olist, the row's
     first entry in ostart_lo/hi and the number of entries in ocount."""
-    assert OB.NSLOTS == 8 and OB.KINDS == (1, 2, 3, 4)
+    assert OB.NSLOTS == 8 and OB.ALL == (1, 2, 3, 4, 5)
     rows, first, end = [], [0], [0]
-    for kind in OB.KINDS:
+    for kind in OB.ALL:
         sp = OB.SPEC[kind]
         first.append(len(rows))
         for names, tone, test in OB.FACES[sp["shape"]]:
             rows.append((len(names), sp[tone], OB.TESTS[test], [OB.SLOT[n] for n in names]))
         end.append(len(rows))
-    assert all(OB.SPEC[k]["inset"] in (2, 4) for k in OB.KINDS) and OB.TWO == 16
+    assert all(OB.SPEC[k]["inset"] in (2, 4) for k in OB.ALL) and OB.TWO == 16
     out.append("TWO_COLOUR = %d" % OB.TWO)
     out.append(bytes_block("okfirst", first))
     out.append(bytes_block("okend", end))
-    out.append(bytes_block("okh", [0] + [OB.SPEC[k]["height"] for k in OB.KINDS]))
-    out.append(bytes_block("okmore", [0] + [0x80 if OB.SPEC[k]["inset"] == 4 else 0 for k in OB.KINDS]))
-    out.append(bytes_block("okshape", [0] + [OB.SPEC[k]["shape"] for k in OB.KINDS]))
+    out.append(bytes_block("okh", [0] + [OB.SPEC[k]["height"] for k in OB.ALL]))
+    out.append(bytes_block("okmore", [0] + [0x80 if OB.SPEC[k]["inset"] == 4 else 0 for k in OB.ALL]))
+    out.append(bytes_block("okshape", [0] + [OB.SPEC[k]["shape"] for k in OB.ALL]))
     entries, start, count = [], [], []
     for z in range(L.MAPN):
         row = [(x, v) for x, v in enumerate(OB.OMAP[z]) if v]

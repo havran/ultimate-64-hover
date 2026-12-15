@@ -43,12 +43,13 @@ vysoko. Rastrový delič netreba. Spec v `ref/lander_panel.py`, kód v `panel.as
 Neskôr: hover spaľuje 20 jednotiek za snímku z 20480 (asi 20 s), bočný ťah štvrtinu,
 a za loďou lietajú výfukové bodky (sprajty 4 až 7, `ref/lander_plume.py`, `plume.asm`).
 
-Etapa 5 je hotová v py65 a VICE: kváder, ihlan, veža a strom na plochých dlaždiciach,
-179 objektov na mape, kreslené hneď po svojej dlaždici (`ref/lander_objects.py`,
+Etapa 5 je hotová v py65 a VICE: kváder, ihlan, veža, strom a vysoká veža (dvojnásobná, na
+nízkom teréne) na plochých dlaždiciach, 179 objektov na mape, kreslené hneď po svojej dlaždici (`ref/lander_objects.py`,
 `objects.asm`). Objekty sa kreslia dvoma globálnymi farbami (čierna a svetlozelená, 5 tónov),
 takže nemenia farby buniek a na okrajoch nevznikajú kolízie s krajinou. Cena na 1 MHz:
 kváder okolo 16 000, ihlan 15 000, veža 20 000, strom 11 000 cyklov; najhoršia snímka
-864 822 cyklov. Zostáva: kolízia lode s objektom, lacnejšie kreslenie, strely a nepriatelia.
+864 822 cyklov. Náraz do objektu je zrážka (podlaha nad pôdorysom objektu je jeho vrch, nikdy
+pristátie). Zostáva: lacnejšie kreslenie, strely a nepriatelia.
 
 ## Kľúčové rozhodnutie: kamera sa neotáča
 

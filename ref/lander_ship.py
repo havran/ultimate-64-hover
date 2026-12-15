@@ -168,7 +168,7 @@ def shadow(camx, camz, camh, cols):
     return pts, row >> 5
 
 
-OBJECTS = os.environ.get("LANDER_OBJECTS", "1") != "0"      # stage 5, as -D OBJECTS in lander.asm
+OBJECTS = OB.ENABLED                                        # stage 5, as -D OBJECTS in lander.asm
 
 
 def render_world(camx, camz, camh, yaw, tilt, objects=None):

@@ -24,19 +24,24 @@ does for the land.
 
 The map: OMAP[z][x] = 0 (none) or a kind, indexed like TMAP.
 """
+import os
+
 import lander as L
 import raster as R
 import scene as S
 
-BOX, PYR, TOWER, TREE = 1, 2, 3, 4
-KINDS = (BOX, PYR, TOWER, TREE)
+BOX, PYR, TOWER, TREE, TALL = 1, 2, 3, 4, 5
+KINDS = (BOX, PYR, TOWER, TREE)         # the kinds the map is made of
+ALL = KINDS + (TALL,)                   # TALL replaces some towers on low ground
 # shape, world height (a tile is 32 wide), footprint shift (4: 7/8 of the tile, 2: 1/2) and
 # the tone k (0..4) of each face
 BOXSHAPE, PYRSHAPE = 0, 1
 SPEC = {BOX: dict(shape=BOXSHAPE, height=30, inset=4, front=2, top=4, left=3, right=1),
         PYR: dict(shape=PYRSHAPE, height=44, inset=4, front=3, left=4, right=1),
         TOWER: dict(shape=BOXSHAPE, height=64, inset=2, front=1, top=3, left=2, right=0),
-        TREE: dict(shape=PYRSHAPE, height=40, inset=2, front=2, left=3, right=1)}
+        TREE: dict(shape=PYRSHAPE, height=40, inset=2, front=2, left=3, right=1),
+        TALL: dict(shape=BOXSHAPE, height=128, inset=2, front=1, top=3, left=2, right=0)}
+ENABLED = os.environ.get("LANDER_OBJECTS", "1") != "0"      # as -D OBJECTS in lander.asm
 TWO = R.TWO                             # levels from here on are the two colour dither
 
 
@@ -44,11 +49,17 @@ TWO = R.TWO                             # levels from here on are the two colour
 SPREAD = 6          # a tile is flat enough if its four corners differ by at most this
 MIN_DIST = 3        # no two objects closer than this (tiles, max of |dx|, |dz|)
 PAD_CLEAR = 4       # nothing this close to the pad (tiles)
+TALL_GROUND = 28    # a tower is twice as tall (TALL) on every second low tile: highest corner at most
+                    # this, so ground + TALL height + the craft's GEAR stays under the ceiling
+
+
+def _corners(x, z):
+    return [L.HMAP[z][x], L.HMAP[z][(x + 1) & L.MASK], L.HMAP[(z + 1) & L.MASK][x],
+            L.HMAP[(z + 1) & L.MASK][(x + 1) & L.MASK]]
 
 
 def _spread(x, z):
-    hs = [L.HMAP[z][x], L.HMAP[z][(x + 1) & L.MASK], L.HMAP[(z + 1) & L.MASK][x],
-          L.HMAP[(z + 1) & L.MASK][(x + 1) & L.MASK]]
+    hs = _corners(x, z)
     return max(hs) - min(hs)
 
 
@@ -67,7 +78,10 @@ def _map(min_dist):
         if any(omap[(z + dz) & L.MASK][(x + dx) & L.MASK]
                for dz in range(-min_dist + 1, min_dist) for dx in range(-min_dist + 1, min_dist)):
             continue
-        omap[z][x] = KINDS[(i >> 3) & 3]
+        kind = KINDS[(i >> 3) & 3]
+        if kind == TOWER and (i >> 5) & 1 and max(_corners(x, z)) <= TALL_GROUND:
+            kind = TALL
+        omap[z][x] = kind
     return omap
 
 
@@ -182,5 +196,23 @@ def visible(camx, camz):
             if OMAP[(tz + k) & L.MASK][(tx - L.TILESX // 2 + c) & L.MASK]]
 
 
+# ---------------------------------------------------------------- the craft hits an object
+def margin(kind):
+    """The footprint of the object, as a margin to each edge of its tile (world units; tile 32)."""
+    return L.T >> SPEC[kind]["inset"]
+
+
+def height_at(tx, tz, fx, fz):
+    """How far the object on tile (tx, tz) lifts the floor at (fx, fz) in the tile, 0 if the
+    point is outside the footprint or there is no object. The craft crashes into the object when
+    it touches that floor, so a soft landing on a roof does not happen (not over a pad)."""
+    kind = OMAP[tz][tx]
+    if kind:
+        m = margin(kind)
+        if m <= fx <= L.T - m and m <= fz <= L.T - m:
+            return SPEC[kind]["height"]
+    return 0
+
+
 if __name__ == "__main__":
-    print("objects on the map:", count(), {k: sum(r.count(k) for r in OMAP) for k in KINDS})
+    print("objects on the map:", count(), {k: sum(r.count(k) for r in OMAP) for k in ALL})

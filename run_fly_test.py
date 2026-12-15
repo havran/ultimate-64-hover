@@ -247,6 +247,8 @@ def scripted(machine):
     f.run(RIGHT, 2)
     f.expect(F.CRASHED, "tilted")
     f.run(0, F.CRASH_FRAMES)
+    if OB.ENABLED:
+        object_hits(f)
     for name, want in (("hills", lambda g: g >= 70), ("sea", lambda g: g == 0)):
         x, z = high_or_low(want)
         f.place(x=x << 8 | 77, z=z << 8 | 200, alt=(SH.ground(x, z, 0, SH.SHIPZ) + F.GEAR) * 256 + 400,
@@ -266,6 +268,47 @@ def scripted(machine):
             yaw=160, tilt=16)
     f.run(FIRE | DOWN | LEFT, 30)
     return f
+
+
+def object_tile(kind):
+    for z in range(L.MAPN):
+        for x in range(L.MAPN):
+            if OB.OMAP[z][x] == kind:
+                return x, z
+    raise AssertionError("no object of kind %d" % kind)
+
+
+def object_hits(f):
+    """Flying into the objects: inside the footprint the floor is the object's top, at its
+    edge and just outside it is the ground. Every kind, both edges of both axes."""
+    for kind in OB.ALL:
+        tx, tz = object_tile(kind)
+        m, h = OB.margin(kind), OB.SPEC[kind]["height"]
+
+        def put(fx, fz, over, vy):
+            """Over tile (tx, tz) at (fx, fz), `over` units above the object's top (or the ground)."""
+            x = ((tx * L.T + fx) * 8) & 0xFFFF
+            z = ((tz * L.T + fz - F.SHIPREL) * 8) & 0xFFFF
+            ground = SH.ground(x, z, 0, SH.SHIPZ)
+            f.place(x=x << 8, z=z << 8, alt=(ground + F.GEAR + over) * 256 + 100, vx=0, vz=0, vy=vy,
+                    mode=F.FLYING, timer=0, yaw=0, tilt=0)
+            return ground
+
+        for fx, fz, inside in ((16, 16, True), (m, m, True), (L.T - m, L.T - m, True), (m, 16, True),
+                               (16, L.T - m, True), (m - 1, 16, False), (16, m - 1, False),
+                               (L.T - m + 1, 16, False), (16, L.T - m + 1, False)):
+            g = put(fx, fz, h if inside else 6, -150)
+            f.run(0, 4)
+            if inside:
+                f.expect(F.CRASHED, "kind %d inside (%d, %d)" % (kind, fx, fz))
+                assert (f.s["alt"] >> 8) >= g + F.GEAR + h, "crashed into the ground, not the object"
+            else:
+                f.expect(F.FLYING, "kind %d outside (%d, %d)" % (kind, fx, fz))
+        put(16, 16, h + 6, 0)                           # over the roof: no touch
+        f.run(0, 2)
+        f.expect(F.FLYING, "kind %d over the top" % kind)
+        f.run(0, 60, until=lambda s: s["mode"] == F.CRASHED)
+        f.expect(F.CRASHED, "kind %d, falling on the roof" % kind)
 
 
 def high_or_low(want):
@@ -288,13 +331,19 @@ def selftest():
                                            RD.RMAP[44 * 16 + 8] ^ 0x30),
                                           ("box shade", "fc_level", 0, OB.SPEC[OB.BOX]["front"], OB.SPEC[OB.BOX]["front"] + 1),
                                           ("tree shade", "fc_level", 11, OB.SPEC[OB.TREE]["front"],
-                                           OB.SPEC[OB.TREE]["front"] + 1)):
+                                           OB.SPEC[OB.TREE]["front"] + 1),
+                                          ("object height", "okh", OB.TALL, 128, 120),
+                                          ("object margin", "fo_wide", 1, 2, 3),
+                                          ("tall tower margin", "fo_m", -5, 8, 9)):
         m = build("fly_broken")
         a = m.labels[label] + offset
         assert m.mem[a] == old, (what, m.mem[a])
         m.mem[a] = new
         try:
-            Flight(m).run(FIRE | UP, 20)
+            if what.startswith("object") or what.startswith("tall"):
+                object_hits(Flight(m))
+            else:
+                Flight(m).run(FIRE | UP, 20)
         except AssertionError as e:
             print("    %s detected: %s" % (what, str(e).splitlines()[0]))
             continue
@@ -314,7 +363,7 @@ def main():
     kinds = {k for k, _, _ in OB.SEEN}
     foggy = {k for k, fog, _ in OB.SEEN if not fog}
     faces = {(OB.SPEC[k]["shape"], len(t)) for k, _, t in OB.SEEN}
-    assert kinds == set(OB.KINDS) and len(foggy) >= 3 and \
+    assert set(OB.KINDS) <= kinds and len(foggy) >= 3 and \
         {(OB.BOXSHAPE, 2), (OB.BOXSHAPE, 3), (OB.PYRSHAPE, 2), (OB.PYRSHAPE, 3)} <= faces, \
         "the flight does not cover the objects: %s" % sorted(OB.SEEN)
     print("objects: %d combinations of kind, fog and visible faces drawn; kinds %s, (shape, faces) %s"

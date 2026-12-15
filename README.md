@@ -632,6 +632,15 @@ Stage 4 of `PLAN_LANDER.md`. Spec `ref/lander_panel.py`, code `panel.asm`.
   average 722 200 against 687 180 without all three, worst frame 790 011 against
   764 567). That is 63 % of a PAL frame at 64 MHz and 84 % at 48 MHz in the worst frame
   (estimates, no badlines or sprite fetches).
+- **Collision**: flying into an object is a crash. Over the footprint (a margin of 2 world
+  units to each tile edge for the 7/8 objects, 8 for the 1/2 ones; `fly_object` in `fly.asm`,
+  `OB.height_at` in the reference) the floor under the craft is the ground plus the object's
+  height, so the existing touch test applies: from the side, from above and on a roof it
+  is a crash, never a landing (there are no objects near the pad). The panel's height
+  counts from that floor. `object_hits` in `run_fly_test.py` flies every kind into the
+  middle, the four edges (inside and one unit outside) and over the roof, bit for bit
+  against the reference (333 frames); the self test breaks the object height and both
+  margins and sees all three.
 - `run_fly_test.py` (py65): 1778 frames exact, with the panel, the radar (the pad seen
   inside the window and on every edge and corner), the exhaust particles and their sprite
   bytes, 5 landings, 9 crashes, refuelling, an empty tank, the fuel cost of hover and of
@@ -647,10 +656,12 @@ Stage 4 of `PLAN_LANDER.md`. Spec `ref/lander_panel.py`, code `panel.asm`.
 
 ## Lander: step 7, objects on the ground (`lander_fly.prg`)
 
-- **Four kinds** stand on flat land tiles (`ref/lander_objects.py`, `objects.asm`,
+- **Five kinds** stand on flat land tiles (`ref/lander_objects.py`, `objects.asm`,
   `-D OBJECTS=0|1`, default on with `FLY`): box (height 30, 7/8 of the tile), pyramid (44,
-  7/8), tower (a tall box: 64, 1/2 of the tile) and tree (a narrow pyramid: 40, 1/2). A tile
-  is 32 world units wide. The footprint is the tile shrunk about the crossing of its
+  7/8), tower (a tall box: 64, 1/2 of the tile), tree (a narrow pyramid: 40, 1/2) and the tall
+  tower (128, twice the tower, 1/2 of the tile; it replaces every second tower whose tile
+  has all corners at height 28 or less, so that ground + 128 + the craft's gear stays under
+  the ceiling of 175). A tile is 32 world units wide. The footprint is the tile shrunk about the crossing of its
   diagonals, done on the projected corners; the height is world height times the 1/z of
   the corner's tile row. The object is drawn right after its tile, so the next rows cover
   it like the landscape. A box skips its side face that points away with one compare, a
@@ -661,7 +672,7 @@ Stage 4 of `PLAN_LANDER.md`. Spec `ref/lander_panel.py`, code `panel.asm`.
   `16 + k` of `raster.dither()`, `pat_even/pat_odd` have 21 entries in the lander). The land
   keeps its brown and green, so object edges do not recolour land pixels. The price: objects
   have no hue of their own, only five tones of black and green, and fog fades them to black.
-- **Map**: 179 objects (45 boxes, 45 pyramids, 46 towers, 43 trees), flat tiles only (corner
+- **Map**: 179 objects (45 boxes, 45 pyramids, 34 towers, 12 tall towers, 43 trees), flat tiles only (corner
   spread up to 6), at least 3 tiles apart and 4 from the pad. 1132 land tiles are flat
   enough; the minimum distance 1, 2, 3, 4 gives 1110, 323, 179, 118 objects. In the 12 x 12
   window there are 5.2 on average and 10 at most (reference, all camera tiles, first

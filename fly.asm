@@ -252,6 +252,68 @@ fside   eor #$ff
         lda prod+1
         rts
 
+.if OBJECTS
+; f_floor += the height of the object on the tile under the craft, if the craft is over its
+; footprint (a margin of 2 or 8 from each tile edge, the same as the reference)
+fly_object
+        ldx f_ctz
+        lda ocount,x
+        beq fo_none
+        sta f_on
+        lda ostart_lo,x
+        clc
+        adc #<olist
+        sta c_gptr
+        lda ostart_hi,x
+        adc #>olist
+        sta c_gptr+1
+        ldy #0
+fo_next lda (c_gptr),y
+        cmp f_ctx
+        beq fo_found
+        iny
+        iny
+        dec f_on
+        bne fo_next
+fo_none rts
+fo_found
+        iny
+        lda (c_gptr),y          ; kind
+        tax
+        lda okmore,x
+        bmi fo_wide
+        lda #8                  ; footprint shift 2: margin 8
+        bne fo_m
+fo_wide lda #2                  ; footprint shift 4: margin 2
+fo_m    sta f_om
+        lda f_cfx
+        jsr fo_inside
+        bcs fo_none
+        lda f_cfz
+        jsr fo_inside
+        bcs fo_none
+        lda f_floor
+        clc
+        adc okh,x
+        sta f_floor
+        rts
+; carry clear if f_om <= A <= 32 - f_om (clobbers Y)
+fo_inside
+        cmp f_om
+        bcc fo_out
+        tay
+        lda #32
+        sec
+        sbc f_om
+        sty f_pos
+        cmp f_pos
+        bcs fo_in
+fo_out  sec
+        rts
+fo_in   clc
+        rts
+.endif
+
 ; velocity at f_vel + X += signed byte A
 fadd    ldy #0
         cmp #$80
@@ -275,6 +337,13 @@ fly_contact
         adc #64
         jsr ground
         pha
+.if OBJECTS
+        lda c_gfx               ; where in the tile (0..31), for the objects
+        sta f_cfx
+        lda c_gt
+        and #31
+        sta f_cfz
+.endif
         lda c_gix               ; the tile under the craft (later ground() calls move c_gix)
         sta f_ctx
         lda c_giz
@@ -286,6 +355,9 @@ fly_contact
         clc
         adc #F_GEAR
         sta f_floor
+.if OBJECTS
+        jsr fly_object          ; an object under the craft lifts the floor: touching it is a crash
+.endif
         lda f_mode
         cmp #CRASHED
         bne fnocrash
@@ -494,3 +566,8 @@ f_ctx   .byte 0                 ; map column and row under the craft
 f_ctz   .byte 0
 f_blink .byte 0                 ; counts frames, for the blinking radar marks
 f_below .byte 0
+f_cfx   .byte 0                 ; position in the tile under the craft (OBJECTS)
+f_cfz   .byte 0
+f_om    .byte 0
+f_on    .byte 0
+f_pos   .byte 0

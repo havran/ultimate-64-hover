@@ -17,6 +17,7 @@ The camera follows the craft, but never goes below CAMFLOOR; nearer the ground t
 craft moves down on the screen instead.
 """
 import lander as L
+import lander_objects as OB
 import lander_plume as PL
 import lander_ship as SH
 
@@ -113,13 +114,28 @@ def craft_tile(s):
     return (tx // L.T) & L.MASK, (tz // L.T) & L.MASK
 
 
+def craft_cell(s):
+    """Map column and row of the tile under the craft and the position in it (0..T-1)."""
+    wx = (cam_x(s) >> 8) * L.T + ((cam_x(s) & 255) * L.T >> 8)
+    wz = (cam_z(s) >> 8) * L.T + ((cam_z(s) & 255) * L.T >> 8) + SHIPREL
+    return (wx // L.T) & L.MASK, (wz // L.T) & L.MASK, wx % L.T, wz % L.T
+
+
+def floor_height(s):
+    """Ground under the craft, plus the object it is over (flying into one is a crash)."""
+    h = ground_height(s)
+    if OB.ENABLED:
+        h += OB.height_at(*craft_cell(s))
+    return h
+
+
 def over_pad(s):
     tx, tz = craft_tile(s)
     return L.TMAP[tz][tx] >> 4 == L.PAD
 
 
 def _contact(s):
-    floor = (ground_height(s) + GEAR) * 256
+    floor = (floor_height(s) + GEAR) * 256
     if s["mode"] == CRASHED:
         s["alt"] = floor
     elif s["alt"] <= floor:
