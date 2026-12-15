@@ -10,6 +10,7 @@ hills and the pad in every wrong way, and starts again after a crash.
 import run_craft_test as CT
 import lander as L
 import lander_fly as F
+import lander_objects as OB
 import lander_panel as PN
 import lander_plume as PL
 import lander_radar as RD
@@ -277,14 +278,15 @@ def high_or_low(want):
 
 
 def selftest():
-    print("self test: broken gravity, steering, fuel burn, font, exhaust and radar map, expect mismatches")
+    print("self test: broken gravity, steering, fuel burn, font, exhaust, radar map and object shade, expect mismatches")
     for what, label, offset, old, new in (("gravity", "fnothrust", 5, F.GRAVITY, F.GRAVITY + 1),
                                           ("steering", "c_dir", 1, 0, 128),
                                           ("fuel burn", "fburn", 1, F.FUEL_BURN, F.FUEL_BURN + 1),
                                           ("font", "p_font", 8 * 5 + 1, 0xA8, 0xA0),
                                           ("exhaust", "p_jx", 1, 1, 2),
                                           ("radar map", "rmap", 44 * 16 + 8, RD.RMAP[44 * 16 + 8],
-                                           RD.RMAP[44 * 16 + 8] ^ 0x30)):
+                                           RD.RMAP[44 * 16 + 8] ^ 0x30),
+                                          ("pyramid shade", "fc_level", 4, OB.LEVEL_FRONT, OB.LEVEL_FRONT + 3)):
         m = build("fly_broken")
         a = m.labels[label] + offset
         assert m.mem[a] == old, (what, m.mem[a])
@@ -307,6 +309,14 @@ def main():
         "the flight does not cover enough: %s" % ((landings, crashes, restarts, len(f.yaws), len(f.belows)),)
     print("%d frames exact; %d landings, %d crashes, %d new starts, %d headings, craft %d..%d below the camera"
           % (f.n, landings, crashes, restarts, len(f.yaws), min(f.belows), max(f.belows)))
+    kinds = {(k, fog) for k, fog, _, _ in OB.SEEN}
+    boxes = {lv for k, _, _, lv in OB.SEEN if k == OB.BOX}
+    assert kinds == {(k, fog) for k in (OB.BOX, OB.PYR) for fog in (False, True)} and \
+        any(OB.LEVEL_LEFT in lv for lv in boxes) and any(OB.LEVEL_RIGHT in lv for lv in boxes) and \
+        any(OB.LEVEL_LEFT not in lv and OB.LEVEL_RIGHT not in lv for lv in boxes), \
+        "the flight does not cover the objects: %s" % sorted(OB.SEEN)
+    print("objects: %d kinds of object drawn (box, pyramid, in the fog or not), box seen with %s"
+          % (len(OB.SEEN), sorted(set(len(lv) for lv in boxes))) + " faces")
     assert len(f.pad_marks) >= 7 and ("in", "in") in f.pad_marks, "radar not covered: %s" % sorted(f.pad_marks)
     print("radar: the pad was seen %d ways (inside, or on an edge/corner): %s"
           % (len(f.pad_marks), ", ".join("%s/%s" % m for m in sorted(f.pad_marks))))

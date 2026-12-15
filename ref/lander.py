@@ -249,12 +249,14 @@ def render(t, orient=False, quads=True):
     return render_at(*path(t), orient=orient, quads=quads)
 
 
-def render_at(camx, camz, camh=None, orient=False, quads=True, after_row=None):
+def render_at(camx, camz, camh=None, orient=False, quads=True, after_row=None, after_tile=None):
     """Logical image, class of every pixel (None = not drawn), polygons drawn.
     For a quad, V2 paints the cells after each part (split()), the bitmap is the same.
 
     orient=True also draws polygons that face away (vertex order reversed);
-    quads=False draws two triangles per tile (step 1)."""
+    quads=False draws two triangles per tile (step 1). after_tile(k, c, img, owner) is
+    called after each tile (row k, 0 nearest, column c), after_row(k, img, owner) after
+    each row."""
     sx, sy = corners(camx, camz, camh)
     owner = [None]
     img = [_Row(owner) for _ in range(H)]
@@ -270,6 +272,8 @@ def render_at(camx, camz, camh=None, orient=False, quads=True, after_row=None):
                     pts.reverse()
             S.draw_poly(img, pts, level, bottom=view_bottom())
             count += 1
+        if after_tile:
+            after_tile(TILESZ - 1 - done // TILESX, COLUMNS[done % TILESX], img, owner)
         done += 1
         if after_row and done % TILESX == 0:     # a whole tile row is drawn
             after_row(TILESZ - done // TILESX, img, owner)

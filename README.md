@@ -645,6 +645,42 @@ Stage 4 of `PLAN_LANDER.md`. Spec `ref/lander_panel.py`, code `panel.asm`.
   after the engine stops. The coloured numbers, the dots and the radar have not been
   seen in motion on the real screen.
 
+## Lander: step 7, objects on the ground (`lander_fly.prg`)
+
+- **Boxes and pyramids** stand on flat land tiles (`ref/lander_objects.py`, `objects.asm`,
+  `-D OBJECTS=0|1`, default on with `FLY`). The footprint is the tile shrunk to 7/8 about
+  the crossing of its diagonals, done on the projected corners; the height is world
+  height (box 30, pyramid 44, a tile is 32) times the 1/z of the corner's tile row. The
+  object is drawn right after its tile, so the next rows cover it like the landscape.
+  A face that points away draws nothing (the filler); a box skips its side face with one
+  compare. Faces are shaded with the 4 fixed levels and the fog of their row.
+- **Colour.** An object's cells take its class colours (screen RAM, painted like the
+  pad). Both classes are brown in `%01` and orange in `%10`; the brown is shared with
+  the land, which halves the clash at the edges: land pixels in a cell that an
+  object touches take the object's colours. This is a limit of 4 x 4 pixel cells; the
+  clean way (an own dither in black and light green, the global colours) is not done.
+- **Map**: 179 objects (88 boxes, 91 pyramids), flat tiles only (corner spread up to 6),
+  at least 3 tiles apart and 4 from the pad. 1132 land tiles are flat enough; the minimum
+  distance 1, 2, 3, 4 gives 1110, 323, 179, 118 objects. In the 12 x 12 window there are
+  5.2 on average and 10 at most (all 4096 camera tiles, reference). The list is 2 bytes
+  per object plus 192 bytes of row tables (`gen_lander.py`), so memory allows about a
+  thousand in the free space under `$4000`; the budget of the frame is what limits it.
+  (`$8000` to `$8FFF` is NOT free: the slope table of `poly16.asm` is built there.)
+- **Cost** (py65, 1 MHz): a box about 11 000 and a pyramid about 14 000 cycles, far ones
+  not clearly cheaper (least squares over 75 camera positions, mean error about 8 000
+  cycles). Flight test: average 770 127 against 722 200 and worst frame 869 769 against
+  790 011 cycles without objects. Estimate: 92 % of a PAL frame at 48 MHz, 69 % at 64 MHz
+  in the worst frame. For a worst frame under 90 % that leaves about 6 objects at
+  48 MHz and about 30 at 64 MHz (estimate; 25 Hz would double the budget).
+- **Sizes and colours were changed after the measurements below** (first 3/4 of the tile,
+  height 20 and 30, box light red; then brown for both, 7/8 and 30 and 44). The cost
+  numbers, the py65 test and the VICE check are from the first version; the new one was
+  only built and run on the Ultimate: 50.1 frames/s synced, 76 to 77 free running.
+- `run_fly_test.py` (py65): 1778 frames exact with the objects (bitmap and screen RAM),
+  boxes with 2 and 3 faces, pyramids, in the fog and out of it; the self test breaks the
+  shade of a pyramid face and sees it. VICE `--fly --view=d --cut=5 --cells`: frames 1, 40
+  and 90 (2 or 3 objects in each): 0 wrong pixels. Not run on the Ultimate yet.
+
 ## Notes
 
 - Stage A was rewritten from the description in `CLAUDE.md`; the original sources

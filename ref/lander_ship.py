@@ -12,7 +12,10 @@ drawn after the tile row that holds its nearest point. Orientation: tilt the nos
 down (about x), then turn to the heading (about y), so a later thrust along the
 craft's own "up" pushes where it is tilted.
 """
+import os
+
 import lander as L
+import lander_objects as OB
 import scene as S
 
 R = L.R
@@ -165,8 +168,11 @@ def shadow(camx, camz, camh, cols):
     return pts, row >> 5
 
 
-def render_world(camx, camz, camh, yaw, tilt):
-    """Logical image and class of every pixel: landscape and the craft's shadow."""
+OBJECTS = os.environ.get("LANDER_OBJECTS", "1") != "0"      # stage 5, as -D OBJECTS in lander.asm
+
+
+def render_world(camx, camz, camh, yaw, tilt, objects=None):
+    """Logical image and class of every pixel: landscape, objects and the craft's shadow."""
     pts, row = shadow(camx, camz, camh, matrix(yaw, tilt))
 
     def draw_shadow(k, img, owner):
@@ -178,7 +184,11 @@ def render_world(camx, camz, camh, yaw, tilt):
         for r, cls in zip(img, keep):                   # black pixels keep the cell colours
             r.cls[:] = cls
 
-    img, cls, _ = L.render_at(camx, camz, camh, after_row=draw_shadow)
+    hook = None
+    if OBJECTS if objects is None else objects:
+        sx, sy = L.corners(camx, camz, camh)
+        hook = OB.after_tile(camx, camz, sx, sy)
+    img, cls, _ = L.render_at(camx, camz, camh, after_row=draw_shadow, after_tile=hook)
     return img, cls
 
 

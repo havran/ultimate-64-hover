@@ -21,6 +21,8 @@
 ;   SHOWFPS=0|1 counter in the corner (default on, off with TEST)
 ;   FREERUN=1  start without waiting for the display (SPACE toggles)
 ;   BOOT=0|1   the start screen: what machine, is the turbo on (default on with FLY)
+;   OBJECTS=0|1 boxes and pyramids standing on flat tiles (objects.asm, ref/lander_objects.py;
+;              default on with FLY)
 ;   TURBO=v    value for the Ultimate speed register $d031, 0 = leave it alone
 ; Symbols are not case sensitive in 64tass: keep names distinct from lander.inc.
 
@@ -37,9 +39,11 @@ JOY     = 0
 CRAFT   = 0
 FLY     = 0
 BOOT    = FLY && !TEST      ; the start screen (boot.asm)
+OBJECTS = FLY               ; boxes and pyramids on the ground (objects.asm)
         .endweak
         .cerror FLY && !CRAFT, "flying needs the craft"
         .cerror CRAFT && !JOY, "the craft needs the joystick camera"
+        .cerror OBJECTS && !CELLS, "the objects have their own cell colours"
 COLOR   = 1                     ; fill.asm: column range per character row
 
 ; ------------------------------------------------------------ zero page (from $80)
@@ -97,6 +101,7 @@ velz    = $c9
 camhv   = $ca           ; camera height above the sea
 joyinj  = $cb           ; ANDed into the joystick port: 0 bits press
 joyval  = $cc           ; this frame's pressed directions, 1 bits
+orow    = $fe           ; 2 bytes: object map row (OBJECTS=1)
 
         .include "lib/zp.asm"
         .include "lib/init.asm"
@@ -279,6 +284,10 @@ prow    ldx zk                  ; r = 1/z of this row
         jmp ++
 +       lda recipz2,x
 +       sta recip
+.if OBJECTS
+        ldx krow                ; objects: 1/z of every corner row
+        sta rrow,x
+.fi
         sta cm1+1               ; patch the row multiply
         sta cm3+1
         eor #$ff
@@ -391,6 +400,13 @@ cm4     sbc negsqhi,y
 ; ------------------------------------------------------------ tiles
 ; rows from the back to the front; in a row the outer tiles first (colorder)
 tiles
+.if OBJECTS
+        lda camtx               ; map column of the leftmost visible tile
+        sec
+        sbc #TILESX / 2
+        and #MAPMASK
+        sta ocol0
+.fi
 .if CELLS
         lda backhi
         and #$80
@@ -421,6 +437,9 @@ trowl   lda camtz
         clc
         adc #>TMAP
         sta trow+1
+.if OBJECTS
+        jsr ob_scan_row         ; X = map row: which visible column has an object
+.fi
         ; fog step of this row: (TILESZ - 1 - krow) * 16 / FOGROWS + fz >> FOGSHIFT
         ; in the last FOGROWS rows, else 16 (none); patch the row's level table
         lda #TILESZ - 1
@@ -444,13 +463,22 @@ trowl   lda camtz
         tax
 +       lda fogrowlo,x
         sta flevel_get+1
+.if OBJECTS
+        sta ob_fog+1
+.fi
         lda fogrowhi,x
         sta flevel_get+2
+.if OBJECTS
+        sta ob_fog+2
+.fi
         lda #0
         sta tcol
 tcoll   ldx tcol
         lda colorder,x
         tax                     ; X = column c
+.if OBJECTS
+        stx ocol
+.fi
         ldy krow
         clc
         adc rowbase,y
@@ -502,6 +530,13 @@ tsplit  lda #3                  ; front left, back left, back right
         jsr paint
 .fi
 tnext
+.if OBJECTS
+        ldy ocol                ; an object stands on this tile
+        lda okind,y
+        beq +
+        jsr draw_object
++
+.fi
         inc tcol
         lda tcol
         cmp #TILESX
@@ -883,6 +918,9 @@ clear_cells
         .include "poly16.asm"
         .include "lib/fill.asm"
         .include "lib/fps.asm"
+.if OBJECTS
+        .include "objects.asm"
+.fi
 
 face_index .fill 4
 rowmin  .fill 25
@@ -891,7 +929,8 @@ dlist   .fill 25, 255           ; cells drawn the last time: first column per
         .fill 25, 0             ; character row, last column; buffer A, then B
         .fill 25, 255
         .fill 25, 0
-NPOINTS = NCORN + 4 * CRAFT     ; with the craft: the shadow's four corners
+NPOINTS = NCORN + 4 * CRAFT + 8 * OBJECTS     ; with the craft: the shadow's four corners, with
+                                ; objects: footprint and top (or apex) of the current one
 scrxlo  .fill NPOINTS
 scrxhi  .fill NPOINTS
 scrylo  .fill NPOINTS
