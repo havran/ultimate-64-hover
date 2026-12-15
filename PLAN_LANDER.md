@@ -51,7 +51,7 @@ kváder okolo 16 000, ihlan 15 000, veža 20 000, strom 11 000 cyklov; najhorši
 864 822 cyklov. Náraz do objektu je zrážka (podlaha nad pôdorysom objektu je jeho vrch, nikdy
 pristátie). Loď sa skrýva za bližšími objektmi (softvérová maska: sprajtové pixely sa vymažú
 všade, kde sa po tieni lode nakreslilo niečo bližšie; `cover` v `craft.asm`), stojí to asi 0,6 %
-snímky (Ultimate, meraný). Výfuk (sprajty 4 až 7) sa nemaskuje. Zostáva: lacnejšie kreslenie,
+snímky (Ultimate, meraný); maskuje sa aj výfuk. Zostáva: lacnejšie kreslenie,
 strely a nepriatelia.
 
 ## Kľúčové rozhodnutie: kamera sa neotáča

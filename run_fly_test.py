@@ -23,7 +23,7 @@ FIELDS = (("x", None), ("z", None), ("alt", "f_alt"), ("vx", "f_vx"), ("vz", "f_
           ("yaw", "c_yaw"), ("tilt", "c_tilt"), ("mode", "f_mode"), ("timer", "f_timer"))
 
 
-HIDDEN = [0]        # frames in which the craft was partly hidden (per process)
+HIDDEN = [0, 0]     # frames in which the craft / the exhaust was partly hidden (per process)
 
 
 def build(name):
@@ -105,7 +105,10 @@ def check(m, s, n):
         HIDDEN[0] += 1                                  # something nearer hides part of the craft
     want_s = SH.sprite_bytes(canvas)
     base = ((mem[T.BACKHI] & 0x80) | 0x45) << 8         # the exhaust, sprites 4 to 7
-    if bytes(mem[base:base + 256]) != SH.sprite_bytes(PL.canvas(s["plume"])):
+    plume = PL.canvas(s["plume"], below, SH.cover)
+    if plume != PL.canvas(s["plume"]):
+        HIDDEN[1] += 1                                  # and the exhaust is cut as well
+    if bytes(mem[base:base + 256]) != SH.sprite_bytes(plume):
         raise AssertionError("frame %d: exhaust sprites differ (%d particles)"
                              % (n, sum(1 for p in s["plume"] if p[4])))
     got_s = CT.sprites(m)
@@ -396,6 +399,8 @@ def hide_scenes(f):
                 f.place(x=x << 8, z=z << 8, alt=(SH.ground(x, z, 0, SH.SHIPZ) + F.GEAR + 25) * 256,
                         vx=0, vz=0, vy=0, mode=F.FLYING, timer=0, yaw=yaw, tilt=0)
                 f.run(0, 2)
+                if back != -1 and yaw == 0:
+                    f.run(FIRE, 5)                      # the engine on: the exhaust behind it too
 
 
 def high_or_low(want):
@@ -423,7 +428,8 @@ def self_cases():
             ("ticks contact", "fly_ticks", 20, 0x20, 0x2C),
             ("cover keep", "ckeep", 15, 0, 1),
             ("cover first", "mk_first", 1, 0x7F, 0xFF),
-            ("cover last", "mk_last", 3, 0xF0, 0xF8))
+            ("cover last", "mk_last", 3, 0xF0, 0xF8),
+            ("cover exhaust offset", "apply_plume", 1, 7, 6))
 
 
 def self_case(i):
@@ -465,7 +471,7 @@ def job(name):
     segments()[name](f)
     return {"n": f.n, "events": f.events, "cycles": f.cycles, "yaws": sorted(f.yaws),
             "belows": sorted(f.belows), "top": f.top, "pad_marks": sorted(f.pad_marks),
-            "seen": sorted(OB.SEEN), "hidden": HIDDEN[0]}
+            "seen": sorted(OB.SEEN), "hidden": HIDDEN[0], "hidden_plume": HIDDEN[1]}
 
 
 def main():
@@ -493,7 +499,9 @@ def main():
         cycles += r["cycles"]
     frames = sum(r["n"] for r in flights)
     hidden = sum(r["hidden"] for r in flights)
-    assert hidden >= 10, "the craft was hidden in only %d frames: the test does not cover the cover" % hidden
+    hidden_plume = sum(r["hidden_plume"] for r in flights)
+    assert hidden >= 10 and hidden_plume >= 5, \
+        "hidden in only %d frames, the exhaust in %d: the test does not cover the cover" % (hidden, hidden_plume)
     landings = sum(new == F.LANDED and old == F.FLYING for _, old, new in events)
     crashes = sum(new == F.CRASHED for _, old, new in events)
     restarts = sum(old == F.CRASHED for _, old, new in events)
@@ -513,7 +521,8 @@ def main():
     assert len(pad_marks) >= 7 and ("in", "in") in pad_marks, "radar not covered: %s" % sorted(pad_marks)
     print("radar: the pad was seen %d ways (inside, or on an edge/corner): %s"
           % (len(pad_marks), ", ".join("%s/%s" % m for m in sorted(pad_marks))))
-    print("craft hidden behind something nearer (part of the sprite cut away) in %d frames" % hidden)
+    print("craft hidden behind something nearer (part of the sprite cut away) in %d frames, "
+          "the exhaust in %d" % (hidden, hidden_plume))
     LT.report(cycles)
     print("self test: broken gravity, steering, fuel burn, font, exhaust, radar map, object shades and"
           " heights, margins, physics ticks; expect mismatches")

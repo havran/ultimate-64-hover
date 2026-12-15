@@ -165,7 +165,7 @@ def main():
             plume = None
             if fly:
                 import lander_plume as PL
-                plume = (PL.canvas(cam["plume"]), PL.sprite_y(below), PL.colours())
+                plume = (PL.canvas(cam["plume"], below, SH.cover), PL.sprite_y(below), PL.colours())
             want = SH.screen_image(img, screen, cam["yaw"], cam["tilt"], below if fly else SH.BELOW, plume,
                                    SH.cover if fly else None)
             if fly:

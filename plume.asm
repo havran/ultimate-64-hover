@@ -182,7 +182,11 @@ pldraw   lda pl_age,x
 pldnext  inx
         cpx #PL_NP
         bcc pldraw
+.if OCCLUDE
+        jmp apply_plume
+.else
         rts
+.fi
 
 pl_x    .fill PL_NP
 pl_y    .fill PL_NP

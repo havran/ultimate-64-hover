@@ -27,7 +27,8 @@ SCALE = 0.875                   # design below -> model units (2 per world unit)
 SHADOW = 0.75                   # shadow outline relative to the hull
 YSTEP, TSTEP, TILTMAX = 8, 2, 16        # turn and tilt per frame, tilt while flying
 SPRW, SPRH = 24, 42             # canvas in sprite pixels
-CROWS = 22                      # bitmap rows a canvas can cover (42 lines, 2 lines a row, either parity)
+PLUME_DY = 14                   # the exhaust canvas (lander_plume) is this many lines below the craft's
+CROWS = 22 + PLUME_DY // 2      # bitmap rows the two canvases can cover (42 lines each, either parity)
 CCOL0 = L.CX - SPRW // 2        # first bitmap column under the canvas
 # sprite colours: canvas value 1, 2, 3 = %01 ($d025), %10 ($d027..), %11 ($d026)
 WHITE, LIGHT_GREY, DARK_GREY = 1, 2, 3
@@ -306,6 +307,18 @@ def _triangle(canvas, p, value):
             canvas[y][x] = value
 
 
+def cut(canvas, cover, below, dy=0):
+    """The canvas (a sprite canvas dy lines below the craft's) without the pixels hidden by cover."""
+    out = [list(r) for r in canvas]
+    parity = (sprite_y(below) - 50) & 1
+    for y in range(SPRH):
+        row = cover[(y + parity + dy) >> 1]
+        for x in range(SPRW):
+            if row[x]:
+                out[y][x] = 0
+    return out
+
+
 def sprite_canvas(yaw, tilt, below=BELOW, cover=None):
     """SPRH rows of SPRW values 0 (transparent) .. 3. With cover (see render_world) the pixels
     that something nearer hides are 0: canvas row y is on bitmap row r0 + ((y + parity) >> 1),
@@ -319,14 +332,7 @@ def sprite_canvas(yaw, tilt, below=BELOW, cover=None):
         (ax, ay), (bx, by), (cx, cy) = p = [pts[i] for i in ids]
         if (bx - ax) * (cy - ay) - (by - ay) * (cx - ax) > 0:
             _triangle(canvas, p, fixed or pattern_class(R.dot3(normal, light)))
-    if cover is not None:
-        parity = (sprite_y(below) - 50) & 1
-        for y in range(SPRH):
-            row = cover[(y + parity) >> 1]
-            for x in range(SPRW):
-                if row[x]:
-                    canvas[y][x] = 0
-    return canvas
+    return cut(canvas, cover, below) if cover is not None else canvas
 
 
 def sprite_bytes(canvas):

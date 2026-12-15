@@ -920,11 +920,15 @@ mk_init
         sta mk_r0
         lda #0
         sta mk_on
+        lda mk_any
+        beq +                   ; nothing was marked last frame: the plane is clear
+        lda #0
+        sta mk_any
         ldx #MK_ROWS * 3 - 1
 -       sta cover,x
         dex
         bpl -
-        rts
++       rts
 
 ; the polygon just filled covers rows ymin .. ymax - 1, pixels left .. right - 1 of each row
 mk_out  rts
@@ -993,6 +997,8 @@ mk_row  lda mk_i
         adc mk_fb
         tax                     ; the cover byte of the span's first pixel
         ldy mk_fb
+        lda #1
+        sta mk_any
 mk_b    lda #$ff
         cpy mk_fb
         bne +
@@ -1015,13 +1021,14 @@ mk_next inc mk_i
 +       jmp mk_row
 
 ; clear the sprite pixels that are covered (the 4 sprites of the back buffer, c_ptr)
+; apply_cover: the craft; apply_plume: the exhaust (plume.asm), its canvas is MK_PDY rows lower
+apply_plume
+        lda #MK_PDY
+        bne ac_go
 apply_cover
-        ldx #MK_ROWS * 3 - 1
         lda #0
--       ora cover,x
-        dex
-        bpl -
-        tax
+ac_go   sta ac_o
+        lda mk_any
         bne +
         rts                     ; nothing covered
 +       lda c_spry
@@ -1033,6 +1040,8 @@ ac_row  lda ac_y
         clc
         adc ac_p
         lsr a
+        clc
+        adc ac_o
         tax
         lda mk_row3,x
         tax
@@ -1084,6 +1093,7 @@ ac_lo   and #15
         rts
 
 cover   .fill MK_ROWS * 3, 0
+mk_any  .byte 0                 ; something is marked in the plane
 mk_on   .byte 0                 ; set while the polygons are nearer than the craft
 mk_r0   .byte 0
 mk_end  .byte 0
@@ -1095,6 +1105,7 @@ mk_lb   .byte 0
 mk_fm   .byte 0
 mk_lm   .byte 0
 ac_p    .byte 0
+ac_o    .byte 0
 ac_y    .byte 0
 ac_c0   .byte 0
 ac_c1   .byte 0

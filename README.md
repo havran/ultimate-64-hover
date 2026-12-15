@@ -740,21 +740,26 @@ Stage 4 of `PLAN_LANDER.md`. Spec `ref/lander_panel.py`, code `panel.asm`.
   drawn after the tile row of the craft's shadow (the tile rows are drawn far to near).
 - Reference: `scene.on_span` is called for each row of each polygon; `lander_ship.render_world`
   sets it after the shadow is drawn and collects a cover plane (22 bitmap rows x 24 columns under
-  the craft's canvas, `SH.cover`); `sprite_canvas(..., cover)` zeroes those pixels (canvas row `y` is
-  bitmap row `r0 + ((y + parity) >> 1)`).
+  the craft's canvas and the exhaust canvas 14 lines lower, `SH.cover`, 29 rows); `SH.cut(canvas, cover,
+  below, dy)` zeroes those pixels (canvas row `y` is bitmap row `r0 + ((y + dy + parity) >> 1)`).
 - 6502 (`craft.asm`): `poly16.asm` calls `mark_cover` after each polygon filled while `mk_on` is
   set (build switch `OCCLUDE = FLY`, off in the ship viewer and the panel); it ORs the span into
-  a 66 byte bit plane (`cover`). At the end of `craft_draw` `apply_cover` ANDs the sprite bytes with
-  `ckeep[nibble]`. The exhaust sprites (4 to 7) are not cut: the plume is still seen in front.
+  an 87 byte bit plane (`cover`, `mk_any` says whether it holds anything, so an empty plane costs
+  nothing). At the end of `craft_draw` `apply_cover` ANDs the sprite bytes with `ckeep[nibble]`; the
+  exhaust (sprites 4 to 7) is cut the same way at the end of `plume_draw` (`apply_plume`, the cover
+  rows 7 further down).
 - Tests (py65): `hide_scenes` puts the craft 1, 2 and 3 tiles behind each of the five object
-  kinds in two headings (63 frames, 22 with something hidden); the full run has the craft cut in 108
-  frames and asserts at least 10; the sprites match the reference byte for byte. The self test breaks
-  `ckeep`, `mk_first` and `mk_last` and sees all three. Full run: 2334 frames exact in 13
-  pieces, worst frame 1 007 872 cycles (990 251 before; py65 at 1 MHz). VICE `--fly`: frames 1,
-  40, 90: 0 wrong pixels (no frame there hides the craft, so this only shows nothing else broke).
-- Ultimate 64-II (measured, same six positions as above, free running): 63.6, 63.8, 64.1
-  frames/s in the three worst (64.0 before), 68.8 median (69.2), 77.8 cheapest (78.3), so the
-  cut costs about 0.6 %. The hidden craft was not looked at on the machine by me.
+  kinds in two headings, with the engine on in some (113 frames; 42 with the craft cut, 62 with the
+  exhaust cut); the full run has the craft cut in 128 frames and the exhaust in 62 and asserts
+  at least 10 and 5; sprites and exhaust match the reference byte for byte. The self test breaks
+  `ckeep`, `mk_first`, `mk_last` and the exhaust row offset and sees all four. Full run: 2384
+  frames exact in 13 pieces, worst frame 1 027 289 cycles (990 251 before any cut; py65 at 1 MHz).
+  VICE `--fly`: frames 1, 40, 90: 0 wrong pixels (no frame there hides the craft, so this only
+  shows nothing else broke).
+- Ultimate 64-II (measured, same six positions as above, free running): 63.7, 63.9, 63.7
+  frames/s in the three worst (64.0 before the cut), 68.3 median (69.2), 76.7 cheapest (78.3), so
+  the cut of craft and exhaust costs about 0.5 to 2 % (the measurement itself varies by about
+  0.5 %). The hidden craft was not looked at on the machine by me.
 
 ## Notes
 

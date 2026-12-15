@@ -73,7 +73,7 @@ def main():
                         ("PB_RED", P.DGREY << 4 | P.RED), ("PB_WHITE", P.DGREY << 4 | P.WHITE),
                         ("PB_YELLOW", P.DGREY << 4 | P.YELLOW),
                         ("MK_C0", SH.CCOL0), ("MK_ROWS", SH.CROWS), ("MK_COLS", SH.SPRW),
-                        ("MK_LINES", SH.SPRH),
+                        ("MK_LINES", SH.SPRH), ("MK_PDY", SH.PLUME_DY // 2),
                         ("C_HALFW", SH.SPRW // 2), ("C_YSTEP", SH.YSTEP), ("C_TSTEP", SH.TSTEP),
                         ("C_TILTMAX", SH.TILTMAX), ("C_SPRITE_X", SH.SPRITE_X),
                         ("C_WHITE", SH.SPRITE_COLOURS[SH.WHITE]),

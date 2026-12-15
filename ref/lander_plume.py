@@ -13,7 +13,7 @@ import lander_ship as SH
 
 NP = 24                         # particles
 LIFE = 12                       # frames
-DY = 14                         # the plume canvas is this many lines below the craft's
+DY = SH.PLUME_DY                # the plume canvas is this many lines below the craft's
 EX2 = SH.SPRW                   # emission point, half pixels: under the craft's centre
 EY2 = 2 * (SH.CVY - DY + 4)
 XMAX2, YMAX2 = 2 * SH.SPRW - 1, 2 * SH.SPRH - 1
@@ -59,13 +59,14 @@ def step(plume, rng, emit, vyb, exv):
     return tuple(out), rng
 
 
-def canvas(plume):
-    """SPRH rows of SPRW values 0 .. 3, later particles over earlier ones."""
+def canvas(plume, below=None, cover=None):
+    """SPRH rows of SPRW values 0 .. 3, later particles over earlier ones. With cover (see
+    lander_ship.render_world) the pixels hidden by something nearer than the craft are 0."""
     rows = [[0] * SH.SPRW for _ in range(SH.SPRH)]
     for x, y, _, _, age in plume:
         if age:
             rows[y >> 1][x >> 1] = COLOUR_BY_AGE[age]
-    return rows
+    return SH.cut(rows, cover, below, DY) if cover is not None else rows
 
 
 def sprite_y(below):
