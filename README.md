@@ -837,6 +837,21 @@ port 2 is the hover engine). Spec `ref/lander_shots.py`, code `shots.asm` (bank 
   (4 + 4 pinned): a shot flying sideways at that height can disappear for a while (the shot starts
   below the centre to avoid it). This is estimated from the scheduler rules, not looked at on the screen.
 
+## Experiment: one sprite twice in a line? (`vice/xsplit.asm`, `vice/run_xsplit.py`)
+
+Question: if X is rewritten in the middle of a raster line, can one hardware sprite show twice in
+that line (it would give more sprites at the craft's height)? Test in VICE x64sc at 1 MHz (cycle
+exact, **VICE, not the real chip**): one hires sprite on an empty screen, no badlines, in each of its
+21 lines X1 is written at the start and X2 = X1 + 48 a fixed time later, the positions move across the
+line from one sprite line to the next; delays of 10, 20 and 30 cycles. Result: in 0 of 58 lines two
+complete images (13 pixels each) appear. With a delay of 20 cycles, in 5 lines the first image was
+shown in full and X2 was written to a value ahead of the beam: no second image. An X change in the
+middle of a picture does not move the rest of it (it keeps shifting out where it was). So the VIC-II
+loads the line's three data bytes once and a second X match shows nothing: more sprites at the
+craft's height can only come from the vertical multiplexer, not from horizontal timing. (When X is
+written to a value behind the beam, VICE starts the sprite at once at the beam: not relied on,
+not checked on the real chip.)
+
 ## Notes
 
 - Stage A was rewritten from the description in `CLAUDE.md`; the original sources
