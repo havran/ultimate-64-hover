@@ -396,6 +396,7 @@ ground  sta c_gu
         adc camtz
         and #MAPMASK
         sta c_giz
+ground_go
         jsr grow
         sta c_front
         inc c_giz

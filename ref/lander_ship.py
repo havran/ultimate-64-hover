@@ -352,12 +352,26 @@ def sprite_y(below=BELOW):
     return 50 + 2 * L.CY + centre_line(below) - CVY
 
 
-def screen_image(img, screen, yaw, tilt, below=BELOW, plume=None, cover=None, behind=None):
+def screen_image(img, screen, yaw, tilt, below=BELOW, plume=None, cover=None, pool=None, paint=None):
     """VIC colour of every pixel of the 320 x 200 screen: bitmap with the sprites over it."""
     land = L.colour_image(img, screen)
     out = [[land[y // 2][x // 2] for x in range(320)] for y in range(200)]
-    if behind:                                  # the multiplexer's pool sprites: behind everything else
-        behind(out)
+    if paint:                                   # the panel: the sprites are in front of it
+        paint(out)
+    if pool is not None:                        # the multiplexer (lander_mux): every sprite by its hardware number
+        import lander_mux as MX
+        canvas_c = sprite_canvas(yaw, tilt, below, cover)
+        sprites = []
+        for e, hw in MX.schedule(MX.craft_entries(sprite_y(below)) + pool)[2]:
+            if e.hw is None:
+                rows, colours = MX.shape(e.ptr), {1: SPRITE_COLOURS[1], 2: e.col, 3: SPRITE_COLOURS[3]}
+            else:                               # the craft (0 .. 3) or the exhaust (4 .. 7): a quarter of its canvas
+                canvas, colours = (canvas_c, SPRITE_COLOURS) if hw < 4 else (plume[0], plume[2])
+                r0, c0 = 21 * (hw >> 1 & 1), 12 * (hw & 1)
+                rows = [row[c0:c0 + 12] for row in canvas[r0:r0 + 21]]
+            sprites.append((hw, e.x, e.y, rows, colours))
+        MX.paint(out, sprites)
+        return out
     if plume:                                   # (canvas, line of its top, colours): behind the craft
         canvas, top, colours = plume
         for y, row in enumerate(canvas):

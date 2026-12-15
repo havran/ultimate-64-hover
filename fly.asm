@@ -44,6 +44,7 @@ fly_restart                     ; after a crash the score stays
         sta c_yaw
         sta c_tilt
         sta f_armed
+        jsr shots_clear
         lda #<F_FUELMAX
         sta f_fuel
         lda #>F_FUELMAX
@@ -80,7 +81,9 @@ fly_step
         lda $dc00
         and joyinj
         eor #$ff
-        sta joyval              ; bit 0 up, 1 down, 2 left, 3 right, 4 fire
+        and #$1f
+        sta joyval              ; bit 0 up, 1 down, 2 left, 3 right, 4 fire, 5 shoot (shot_key)
+        jsr shot_key
         lda f_mode
         cmp #CRASHED
         bne falive
@@ -91,7 +94,7 @@ fly_step
         clc
         adc #16
         sta c_yaw
-        jmp plume_step
+        jmp fly_tail
 falive  jsr craft_steer
         lda f_fuel              ; an empty tank: no thrust at all
         ora f_fuel+1
@@ -226,7 +229,11 @@ fdrag   lda f_vel,x
         sta f_alt
         sta f_vy
         sta f_vy+1
-+       jmp plume_step
++       jmp fly_tail
+
+fly_tail
+        jsr shots_step          ; ... after the craft has moved
+        jmp plume_step
 
 ; fuel -= A, not below 0
 fuel_sub
@@ -510,7 +517,7 @@ fview   lda f_alt+1             ; camera: follows the craft, not below F_CAMFLOO
         clc
         adc #50 + 2 * SCR_CY - C_CVY
         sta c_spry
-        rts
+        jmp shots_view          ; where the shots are on this picture
 
 ; carry set if |velocity at f_vel + X| > F_LANDVH
 fslow   lda f_vel,x
@@ -602,9 +609,9 @@ mx_game ldy #MT_N - 1
         sta vs_hw,x
 +       dey
         bpl -
-        rts
+        jmp shots_game
 .else
-mx_game rts
+mx_game jmp shots_game
 .fi
 
 cs_k    .byte 0

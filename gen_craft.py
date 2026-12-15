@@ -13,6 +13,7 @@ import lander_radar as RD  # noqa: E402
 import lander_boot as BT  # noqa: E402
 import lander_plume as PL  # noqa: E402
 import lander_mux as MX  # noqa: E402
+import lander_shots as SS  # noqa: E402
 import lander_ship as SH  # noqa: E402
 from gen_data import bytes_block  # noqa: E402
 
@@ -75,6 +76,9 @@ def main():
                         ("PB_YELLOW", P.DGREY << 4 | P.YELLOW),
                         ("MK_C0", SH.CCOL0), ("MK_ROWS", SH.CROWS), ("MK_COLS", SH.SPRW),
                         ("MK_LINES", SH.SPRH), ("MK_PDY", SH.PLUME_DY // 2),
+                        ("S_NSHOT", SS.NSHOT), ("S_LIFE", SS.SHOT_LIFE), ("S_COOL", SS.SHOT_COOL),
+                        ("S_DROP", SS.SHOT_DROP), ("S_PTR", SS.SHOT_PTR), ("S_COL", SS.SHOT_COL),
+                        ("S_SHIPREL8", SS.SHIPREL * 8), ("S_XOFF", 24 - 2 * SS.CELLX), ("S_YOFF", 50 - SS.CELLY),
                         ("C_HALFW", SH.SPRW // 2), ("C_YSTEP", SH.YSTEP), ("C_TSTEP", SH.TSTEP),
                         ("C_TILTMAX", SH.TILTMAX), ("C_SPRITE_X", SH.SPRITE_X),
                         ("C_WHITE", SH.SPRITE_COLOURS[SH.WHITE]),

@@ -775,7 +775,7 @@ craft's picture later.
   The result is the **prime** (registers at the start of the frame: each hardware sprite's first
   picture) and the **events** (later pictures: a raster interrupt in the line after the previous
   picture ended, y + 22, writes x, y, colour, the ninth bit of x and the sprite pointer). Entries
-  that find no free sprite are dropped, as are y above 250, more than 24 entries or 16 events.
+  that find no free sprite are dropped, as are y above 250, more than 32 entries or 16 events.
 - 6502 `mux.asm` (in bank 3 at `$c740`, the VIC does not read it there): `mx_commit` sorts the
   entries by y (stable insertion sort) and builds the tables; `mx_prime` writes the registers and arms
   the first event; `mx_irq` is the one raster interrupt: it does the events (each arms the next
@@ -806,6 +806,36 @@ craft's picture later.
   68.3 / 76.7 before), so the multiplexer costs about 0.6 %; 25.0 pictures a second synced.
   `lander_fly_mux.prg` (the same with the test scene: 23 sprites, 14 events a frame): 25.1 synced,
   74 to 76 pictures a second without sync. I did not look at it on the monitor.
+
+## Lander: shots (`lander_fly.prg`)
+
+The craft fires along its nose. Button: RETURN, or the fire button of a joystick in port 1 (fire in
+port 2 is the hover engine). Spec `ref/lander_shots.py`, code `shots.asm` (bank 3, after the multiplexer).
+
+- A shot is a world point: x, z in tiles 8.8, height in world units 8.8, speed = nose (x, z of the
+  rotation's third column) >> 1 tiles / 256 a tick. 4 shots, 36 ticks of life, 8 ticks between two
+  shots, born 8 world units below the craft's centre. It dies when its time is up or the ground
+  (`ground_go`, the bilinear lookup of the craft's ground() entered at the tile) is as high as it.
+- Its picture is a pool sprite (shape 5 of `lander_mux`): the point minus the camera >> 3 gives world
+  distances, 1/z from the table, x = CX + relx * r >> 8, y = CY + (camera height - alt) * r >> 8,
+  like the craft. `shots_view` runs once per picture at the end of the camera set-up, `shots_game`
+  (from `mx_game`) adds the entries after the flip.
+- Tests (**py65**): the shots are part of the state compared in every frame, and where each is seen
+  on the screen (`sv_*` against `entry()`); the piece `shots` flies all headings, hills, the wrap of the
+  map, 2 ticks a picture, a crash with shots in the air: 1676 shot-frames in view, 463 alive but out
+  of view; 7 deliberately broken bytes (speed, ground test, life, pause, height, centre, depth) are all
+  detected. The full run: 3083 frames exact, worst frame 1 027 221 cycles (py65, 1 MHz).
+  A bug the comparison found: x = 80 + m overflowed 8 bits for m >= 176.
+- VICE (`--fly --shots` and `--mux --shots`, with the new composition of every sprite by its hardware
+  number in `lander_ship.screen_image`): frames 1, 40, 90: 0 wrong pixels (one shot in the first
+  frames, up to 27 sprites with the test scene).
+- Ultimate (measured, nobody pressed the button): the same six positions as before, 63.3 / 63.5 /
+  63.5 frames/s worst, 67.8 median, 76.5 cheapest, so idle shots cost nothing measurable. The cost
+  with shots in the air is not measured.
+- Not done: shots are not hidden by hills or objects nearer than they are, and objects do not stop
+  them. At the craft's height, about 13 lines under its top, no hardware sprite is free
+  (4 + 4 pinned): a shot flying sideways at that height can disappear for a while (the shot starts
+  below the centre to avoid it). This is estimated from the scheduler rules, not looked at on the screen.
 
 ## Notes
 

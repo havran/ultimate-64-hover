@@ -29,7 +29,7 @@ HEIGHT = 21             # lines of a sprite
 GAP = 3                 # lines between two pictures of one hardware sprite
 MAXY = 250              # entries lower than this are dropped (the frame interrupt is at line 251)
 MAXEV = 16
-MAXENTRIES = 24
+MAXENTRIES = 32
 FRAME_LINE = 251
 
 
@@ -95,7 +95,7 @@ def registers(prime):
 # Sprite blocks 24 .. 28 of both VIC banks ($0600 + 64 * k in the bank), multicolour: 21 rows of 12
 # cells, a cell is 0 (transparent), 1 ($d025), 2 (the sprite's own colour) or 3 ($d026).
 PTR0 = 24
-NSHAPES = 5
+NSHAPES = 6
 
 
 def _shapes():
@@ -105,7 +105,9 @@ def _shapes():
     dot = rows(lambda r, c: 2 if r < 5 and 5 <= c <= 6 else 0)
     stripes = rows(lambda r, c: 1 + (r + c) % 3)
     empty = rows(lambda r, c: 0)
-    return [box, bar, dot, stripes, empty]
+    shot = rows(lambda r, c: 0 if r > 5 else (1 if r in (0, 5) and c in (5, 6) or 1 <= r <= 4 and c in (4, 7)
+                                              else 2 if 1 <= r <= 4 and c in (5, 6) else 0))
+    return [box, bar, dot, stripes, empty, shot]
 
 
 SHAPES = _shapes()
@@ -151,6 +153,19 @@ TEST_SCENE = [
 
 def test_entries():
     return [Entry(x, y, PTR0 + k, col) for x, y, k, col in TEST_SCENE]
+
+
+def paint(out, sprites):
+    """Draw sprites into out[line][x] of the 320 x 200 screen, the lowest hardware number in front.
+    A sprite is (hw, x, y, rows, colours): 21 rows of 12 cells, value v is colours[v]."""
+    for hw, x, y, rows, colours in sorted(sprites, key=lambda s: -s[0]):
+        for r, row in enumerate(rows):
+            for c, v in enumerate(row):
+                sx, sy = x - 24 + 2 * c, y - 50 + r
+                if v and 0 <= sy < 200:
+                    for k in range(2):
+                        if 0 <= sx + k < 320:
+                            out[sy][sx + k] = colours[v]
 
 
 def draw_pool(out, entries, colour1, colour3):

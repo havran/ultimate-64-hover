@@ -985,6 +985,9 @@ scryhi  .fill NPOINTS
         * = $c600               ; bank 3 between the sprites and the I/O area
         .include "mux_shapes.inc"
         .include "mux.asm"
+.if FLY
+        .include "shots.asm"
+.fi
         .cerror * > $d000, "the multiplexer runs into the I/O area"
 .if BOOT
         * = $b400

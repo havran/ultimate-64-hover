@@ -102,9 +102,12 @@ def main():
     model = "-ntsc" if "--ntsc" in args else "-pal"
     fly = "--fly" in args
     mux = "--mux" in args
+    shots = "--shots" in args
     craft = fly or "--craft" in args
     joy = craft or "--joy" in args
     held = L.JOY_UP | (L.JOY_FIRE if fly else L.JOY_RIGHT)
+    if shots:
+        held |= 32
     frames = [int(a) for a in args if a.isdigit()] or ([1, 40, 90] if fly else [2, 40, 41] if craft else [40, 41] if joy else [112, 113])
     opt = {a.split("=")[0]: a.split("=")[1] for a in args if a.startswith("--") and "=" in a}
     if "--view" in opt:
@@ -119,6 +122,7 @@ def main():
     for n in frames:
         tag = "lander_v%d_frame%d%s" % (2 if cells else 1, n, "_ntsc" if model == "-ntsc" else "")
         tag += "_mux" if mux else ""
+        tag += "_shots" if shots else ""
         tag += "_fly" if fly else "_craft" if craft else "_joy" if joy else ""
         prg, shown, labels = build(tag, n, cells, joy, craft, fly, mux)
         halt, press = labels["halt"], ""
@@ -164,21 +168,20 @@ def main():
             img, cls, _ = L.render(n)
         screen = L.cells(cls) if cells else [0 if i >= 1000 - 40 * L.CUTROWS else L.CELL[L.LAND] for i in range(1000)]
         if craft:
-            plume = behind = None
-            if fly and mux:
+            plume = pool = None
+            if fly and (mux or shots):
                 import lander_mux as MX
-                entries = MX.craft_entries(SH.sprite_y(below)) + MX.test_entries()
-                behind = lambda out: MX.draw_pool(out, entries, SH.SPRITE_COLOURS[1], SH.SPRITE_COLOURS[3])
+                import lander_shots as SS
+                pool = (MX.test_entries() if mux else []) + (SS.entries(cam, camh) if shots else [])
+            paint = None
             if fly:
+                import lander_panel as PN
+                paint = lambda out: PN.paint(out, *PN.panel(cam))
                 import lander_plume as PL
                 plume = (PL.canvas(cam["plume"], below, SH.cover), PL.sprite_y(below), PL.colours())
             want = SH.screen_image(img, screen, cam["yaw"], cam["tilt"], below if fly else SH.BELOW, plume,
-                                   SH.cover if fly else None, behind)
-            if fly:
-                import lander_panel as PN
-                PN.paint(want, *PN.panel(cam))
-                if behind:      # sprites are in front of the panel's bitmap too
-                    behind(want)
+                                   SH.cover if fly else None, pool, paint)
+
         else:
             colours = L.colour_image(img, screen)
             want = [[colours[y // 2][x // 2] for x in range(320)] for y in range(200)]

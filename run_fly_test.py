@@ -15,6 +15,7 @@ import lander_panel as PN
 import lander_plume as PL
 import lander_radar as RD
 import lander_ship as SH
+import lander_shots as SS
 
 LT, R, T, JT = CT.LT, CT.R, CT.T, CT.JT
 UP, DOWN, LEFT, RIGHT, FIRE = CT.UP, CT.DOWN, CT.LEFT, CT.RIGHT, CT.FIRE
@@ -24,6 +25,8 @@ FIELDS = (("x", None), ("z", None), ("alt", "f_alt"), ("vx", "f_vx"), ("vz", "f_
 
 
 HIDDEN = [0, 0]     # frames in which the craft / the exhaust was partly hidden (per process)
+SHOTV = [0, 0]      # shots seen / alive but out of view, summed over the frames (per process)
+SHOT = SS.JOY_SHOT
 
 
 def build(name):
@@ -49,6 +52,12 @@ def state(m):
         x, y, vx, vy, age = (mem[lb[n] + i] for n in ("pl_x", "pl_y", "pl_vx", "pl_vy", "pl_age"))
         plume.append((x, y, vx - 256 if vx > 127 else vx, vy - 256 if vy > 127 else vy, age) if age else PL.DEAD)
     s["plume"], s["rng"] = tuple(plume), mem[lb["pl_rng"]]
+    shots = []
+    for i in range(SS.NSHOT):
+        w = lambda n: mem[lb[n + "l"] + i] | mem[lb[n + "h"] + i] << 8
+        shots.append((w("sh_x"), w("sh_z"), w("sh_a"), w("sh_vx"), w("sh_vz"), mem[lb["sh_life"] + i])
+                     if mem[lb["sh_life"] + i] else SS.DEAD)
+    s["shots"], s["cool"] = tuple(shots), mem[lb["f_cool"]]
     return s
 
 
@@ -73,6 +82,11 @@ def poke(m, s):
     for i, (x, y, vx, vy, age) in enumerate(s["plume"]):
         for n, v in (("pl_x", x), ("pl_y", y), ("pl_vx", vx), ("pl_vy", vy), ("pl_age", age)):
             mem[lb[n] + i] = v & 255
+    mem[lb["f_cool"]] = s["cool"]
+    for i, shot in enumerate(s["shots"]):
+        for n, v in (("sh_x", shot[0]), ("sh_z", shot[1]), ("sh_a", shot[2]), ("sh_vx", shot[3]), ("sh_vz", shot[4])):
+            mem[lb[n + "l"] + i], mem[lb[n + "h"] + i] = v & 255, v >> 8
+        mem[lb["sh_life"] + i] = shot[5]
     for i, ch in enumerate("%05d" % s["score"]):
         mem[lb["f_score"] + i] = int(ch)
 
@@ -88,6 +102,12 @@ def check(m, s, n):
             raise AssertionError("frame %d: %s is %d, want %d" % (n, name, mem[lb[name]], value))
     if LT.corners(m) != list(L.corners(F.cam_x(s), F.cam_z(s), camh)):
         raise AssertionError("frame %d: corners differ" % n)
+    for i, shot in enumerate(s["shots"]):               # where the shots are on this picture
+        e = SS.entry(shot, s["x"] >> 8, s["z"] >> 8, camh)
+        got = (mem[lb["sv_xl"] + i] | mem[lb["sv_xh"] + i] << 8, mem[lb["sv_y"] + i]) if mem[lb["sv_on"] + i] else None
+        if got != (e and (e.x, e.y)):
+            raise AssertionError("frame %d: shot %d is seen at %s, want %s (%s)" % (n, i, got, e and (e.x, e.y), shot))
+        SHOTV[0 if e else 1] += bool(shot[5])
     pbits, pscreen = PN.panel(s)
     want = bytes(R.to_bitmap(img))
     assert len(want) == 8000 and not any(want[6400:]), "the landscape must leave the panel rows alone"
@@ -403,6 +423,35 @@ def hide_scenes(f):
                     f.run(FIRE, 5)                      # the engine on: the exhaust behind it too
 
 
+def seg_shots(f):
+    """Shots: standing on the pad, in the air in every heading, behind, beside and in front of the craft,
+    dying on hills, across the wrap of the map, two ticks a picture, with the craft crashing."""
+    f.run(0, 3)
+    f.run(SHOT, 20)                                     # standing on the pad
+    f.over_pad(60 * 256, fuel=F.FUEL_MAX)
+    f.run(SHOT, 45)                                     # all four slots, the pause between shots
+    for d in (UP, UP | RIGHT, RIGHT, DOWN | RIGHT, DOWN, DOWN | LEFT, LEFT, UP | LEFT):
+        f.over_pad(60 * 256, fuel=F.FUEL_MAX)
+        f.run(d, 14)                                    # turn to the heading first
+        f.run(SHOT | d, 40)
+        f.run(0, 6)
+    x, z = high_or_low(lambda g: g >= 70)               # over hills: the ground takes the shots
+    f.place(x=x << 8 | 77, z=z << 8 | 200, alt=(SH.ground(x, z, 0, SH.SHIPZ) + F.GEAR + 6) * 256,
+            mode=F.FLYING, timer=0, vx=0, vz=0, vy=0, yaw=0, tilt=0)
+    f.run(SHOT | UP, 30)
+    f.place(x=(65530 << 8), z=(65530 << 8), alt=120 * 256, vx=3000, vz=3000, vy=0, mode=F.FLYING, yaw=32, tilt=16)
+    f.run(SHOT | UP | RIGHT, 30)                        # across the wrap of the map
+    f.steps = 2
+    f.over_pad(60 * 256, fuel=F.FUEL_MAX)
+    f.run(SHOT | FIRE | UP, 25)
+    f.over_pad(40 * 256, fuel=F.FUEL_MAX)
+    f.run(SHOT, 6)
+    f.place(alt=11 * 256, vy=-200)                      # crashing while shots are in the air
+    f.run(SHOT, 20)
+    f.run(SHOT, F.CRASH_FRAMES // 2 + 3)
+    f.steps = 1
+
+
 def high_or_low(want):
     import random
     rnd = random.Random(3)
@@ -429,7 +478,14 @@ def self_cases():
             ("cover keep", "ckeep", 15, 0, 1),
             ("cover first", "mk_first", 1, 0x7F, 0xFF),
             ("cover last", "mk_last", 3, 0xF0, 0xF8),
-            ("cover exhaust offset", "apply_plume", 1, 7, 6))
+            ("cover exhaust offset", "apply_plume", 1, 7, 6),
+            ("shot speed", "shot_half", 9, 0x6A, 0x4A),
+            ("shot ground", "ss_lp", 60, 0x90, 0xB0),
+            ("shot life", "ss_fire", 76, 36, 20),
+            ("shot pause", "ss_fire", 81, 8, 4),
+            ("shot height", "ss_fire", 45, 8, 4),
+            ("shot centre", "sv_go", 109, 80, 81),
+            ("shot depth", "shots_view", 60, 128, 127))
 
 
 def self_case(i):
@@ -446,6 +502,8 @@ def self_case(i):
             tick_flights(Flight(m))
         elif what.startswith("cover"):
             hide_scenes(Flight(m))
+        elif what.startswith("shot"):
+            seg_shots(Flight(m))
         else:
             Flight(m).run(FIRE | UP, 20)
     except AssertionError as e:
@@ -455,7 +513,8 @@ def self_case(i):
 
 def segments():
     jobs = {"ground": seg_ground, "fuel": seg_fuel, "ceiling": seg_ceiling, "air": seg_air,
-            "touch": seg_touch, "terrain": seg_terrain, "ticks": tick_flights, "hide": hide_scenes}
+            "touch": seg_touch, "terrain": seg_terrain, "ticks": tick_flights, "hide": hide_scenes,
+            "shots": seg_shots}
     if OB.ENABLED:
         for k in OB.ALL:
             jobs["hits%d" % k] = lambda f, k=k: object_hits(f, [k])
@@ -471,7 +530,7 @@ def job(name):
     segments()[name](f)
     return {"n": f.n, "events": f.events, "cycles": f.cycles, "yaws": sorted(f.yaws),
             "belows": sorted(f.belows), "top": f.top, "pad_marks": sorted(f.pad_marks),
-            "seen": sorted(OB.SEEN), "hidden": HIDDEN[0], "hidden_plume": HIDDEN[1]}
+            "seen": sorted(OB.SEEN), "hidden": HIDDEN[0], "hidden_plume": HIDDEN[1], "shotv": SHOTV}
 
 
 def main():
@@ -481,7 +540,7 @@ def main():
     workers = int(next((a[2:] for a in sys.argv[1:] if a.startswith("-j")), os.cpu_count() or 1))
     JT.setup()
     build("fly_test")                       # compile once; the workers only load it
-    first = ("ground", "ceiling", "fuel", "ticks", "hide")      # the longest pieces first
+    first = ("ground", "ceiling", "fuel", "ticks", "hide", "shots")      # the longest pieces first
     names = sorted(segments(), key=lambda n: n not in first) + ["self%d" % i for i in range(len(self_cases()))]
     if workers > 1:
         with concurrent.futures.ProcessPoolExecutor(workers) as pool:
@@ -500,6 +559,10 @@ def main():
     frames = sum(r["n"] for r in flights)
     hidden = sum(r["hidden"] for r in flights)
     hidden_plume = sum(r["hidden_plume"] for r in flights)
+    seen_shots = sum(r["shotv"][0] for r in flights)
+    out_shots = sum(r["shotv"][1] for r in flights)
+    assert seen_shots >= 100 and out_shots >= 20, \
+        "shots seen %d times, out of view %d times: the test does not cover them" % (seen_shots, out_shots)
     assert hidden >= 10 and hidden_plume >= 5, \
         "hidden in only %d frames, the exhaust in %d: the test does not cover the cover" % (hidden, hidden_plume)
     landings = sum(new == F.LANDED and old == F.FLYING for _, old, new in events)
@@ -521,11 +584,12 @@ def main():
     assert len(pad_marks) >= 7 and ("in", "in") in pad_marks, "radar not covered: %s" % sorted(pad_marks)
     print("radar: the pad was seen %d ways (inside, or on an edge/corner): %s"
           % (len(pad_marks), ", ".join("%s/%s" % m for m in sorted(pad_marks))))
+    print("shots: %d in view, %d alive but out of view (shot-frames)" % (seen_shots, out_shots))
     print("craft hidden behind something nearer (part of the sprite cut away) in %d frames, "
           "the exhaust in %d" % (hidden, hidden_plume))
     LT.report(cycles)
     print("self test: broken gravity, steering, fuel burn, font, exhaust, radar map, object shades and"
-          " heights, margins, physics ticks; expect mismatches")
+          " heights, margins, physics ticks, the cover, the shots; expect mismatches")
     for n in names:
         if n.startswith("self"):
             print(results[n]["message"])

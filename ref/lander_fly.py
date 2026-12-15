@@ -19,6 +19,7 @@ craft moves down on the screen instead.
 import lander as L
 import lander_objects as OB
 import lander_plume as PL
+import lander_shots as SS
 import lander_ship as SH
 
 R = L.R
@@ -49,7 +50,7 @@ STARTALT = (L.PADH + GEAR) * 256
 def fly_start():
     return {"x": STARTX << 8, "z": STARTZ << 8, "alt": STARTALT, "vx": 0, "vz": 0, "vy": 0,
             "yaw": 0, "tilt": 0, "mode": LANDED, "timer": 0, "fuel": FUEL_MAX, "score": 0, "armed": 0,
-            "plume": PL.EMPTY, "rng": PL.SEED, "blink": 0}
+            "plume": PL.EMPTY, "rng": PL.SEED, "blink": 0, "shots": SS.EMPTY, "cool": 0}
 
 
 def cam_x(s):
@@ -176,6 +177,7 @@ def fly_step(state, joy):
         exhaust = _engine(s, joy)
     if not fresh:
         s["plume"], s["rng"] = PL.step(s["plume"], s["rng"], *exhaust)
+        SS.step(s, joy)
     _contact(s)
     return s
 

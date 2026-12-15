@@ -17,7 +17,7 @@ MX_GAP = 3
 MX_MAXY = 250
 MX_FRAME = 251
 MX_MAXEV = 16
-MX_MAXVS = 24
+MX_MAXVS = 32
 
 mx_scr  = $0c                   ; 2 bytes: sprite pointers of the screen RAM that is shown
 mx_kp   = $0e                   ; 2 bytes: the key array of the sort
