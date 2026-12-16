@@ -10,7 +10,7 @@
 ; Build:  python mega/gen_land.py
 ;         64tass -a -q mega/land.asm -o mega/land.prg -l mega/land.lbl   (-D TEST=1: harness)
 ;
-; Memory: code and tables $0801-$3fff, the picture $4000-$cfff, the window of the world $d000-$d1ff and the exhaust $d200
+; Memory: code and tables $0801-$3fff, the picture $4000-$cfff, under the I/O the world's window $d000, the exhaust $d200 and the polygon filler $d300
 ; (RAM under the I/O: $01 = $34 while drawing; the world itself is in the REU, which the program
 ; needs), slope table $e000, multiply and 1/z tables $f000-$faff,
 ; the last two of those pages are the span patterns, extents $fd00-$ff5f, row counts $0200, more tables $0400-$07ff (the screen is off).
@@ -966,7 +966,6 @@ cfnext  inc c_i
 +       rts
 
         .include "../lib/math.asm"
-        .include "tri.asm"
 
 ; ------------------------------------------------------------ data
 m_x0    .byte 0                 ; the craft's rotation matrix (craft_math.asm)
@@ -1013,6 +1012,16 @@ high_load
         .here
         .include "land_map.inc"
 
+; the polygon filler runs in the RAM under the I/O: only draw_land calls it, with $01 = $34
+TRI     = $d300                 ; past the map window ($d000) and the exhaust ($d200)
+tri_load
+        .logical TRI
+        .include "tri.asm"
+tri_end
+        .here
+TRIPAGES = (tri_end - TRI + 255) / 256
+        .cerror TRI + TRIPAGES * 256 > $e000, "the polygon filler does not fit under the I/O"
+
 ; ------------------------------------------------------------ start-up, run once before the picture
 start_up
         lda #$2f                ; CPU port direction, as the KERNAL leaves it
@@ -1044,7 +1053,7 @@ start_up
         sta phase
         jmp booted
 
-; the tables to $f000 and the height map to $d000
+; the tables to $0400 and $f000, the polygon filler to TRI
 copy_data
         lda #$34
         sta $01
@@ -1057,6 +1066,10 @@ copy_data
         .for page = 0, page < 13, page += 1
         lda high_load + page * 256,x
         sta $f000 + page * 256,x
+        .next
+        .for page = 0, page < TRIPAGES, page += 1
+        lda tri_load + page * 256,x
+        sta TRI + page * 256,x
         .next
         inx
         beq +
