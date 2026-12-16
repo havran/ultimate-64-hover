@@ -347,6 +347,8 @@ longdelay .macro
         #delay (\1) - 2 * ((\1) / 3)
         .endm
 
+; hole_a .. hole_d: where the page alignment below leaves room, a program may keep variables
+hole_a
 ; the pause at the end of a line, in its own page so that its branch never crosses one
         .align 256
 line_wait
@@ -432,6 +434,7 @@ fbgap    #longdelay LINECYC - 5
 .fi
         jmp (kvec)
 
+hole_b
         .align 256
 slide   .fill 16, $c9
         .byte $c5, $ea
@@ -454,6 +457,7 @@ copy
         rts
 
 ; one line of 320 pixels: 8 cycles a pixel, 7 before every eighth (hires.asm)
+hole_c
         .align 256
 line
         .for b = 0, b < 160, b += 1
@@ -505,6 +509,7 @@ kdone   lda #1                  ; only now: see ships.asm
         pla
         rti
 
+hole_d
         .align 256
 hinib   .for i = 0, i < 256, i += 1
         .byte i >> 4
