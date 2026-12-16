@@ -95,12 +95,15 @@ step    lda #$ff                ; port A all high: the joystick pulls lines low
         sta f_emit
         sta f_vyb
         sta f_exv
-        lda f_mode
+        jsr game_tick
+        bcc +
+        jmp ftail
++       lda f_mode
         cmp #CRASHED
         bne falive
         dec f_timer
         bne +
-        jsr fly_start           ; try again from the pad, with a full tank
+        jsr game_again          ; try again from the pad, or a new game
         jmp ftail
 +       lda c_yaw               ; tumble
         clc
@@ -343,7 +346,10 @@ ftouch  lda f_mode
         lda #LANDED
         sta f_mode
         bne fsit
-fcrash  lda #CRASHED
+fcrash  dec m_lives
+        lda #1
+        sta m_dirty
+        lda #CRASHED
         sta f_mode
         lda #F_CRASH
         sta f_timer
@@ -358,11 +364,6 @@ fsit    lda f_floor             ; on the ground, at rest
         lda f_mode              ; standing on the pad refuels
         cmp #LANDED
         bne fview
-        jsr craftcell           ; remember the pad: the radar points elsewhere
-        lda #$ff
-        jsr nearest
-        lda nidx
-        sta f_pad
         lda f_fuel
         clc
         adc #F_REFUEL
@@ -371,11 +372,12 @@ fsit    lda f_floor             ; on the ground, at rest
         adc #0
         sta f_fuel + 1
         cmp #>F_FUELMAX
-        bcc fview
+        bcc farrive
         lda #<F_FUELMAX
         sta f_fuel
         lda #>F_FUELMAX
         sta f_fuel + 1
+farrive jsr game_arrive
         ; the camera follows the craft, not below F_CAMFLOOR; nearer the ground the craft moves
         ; down on the screen instead
 fview   lda f_alt + 1

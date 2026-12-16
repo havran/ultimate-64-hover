@@ -25,6 +25,7 @@ import lander_ship as SH  # noqa: E402
 import objects as OBJ
 import world as WD  # noqa: E402
 import objects as OBJ  # noqa: E402
+import mission as GM  # noqa: E402
 
 # the world is world.py's, not lander.py's 64 x 64: the modules that look things up read it through L
 PADS = WD.PADS
@@ -188,7 +189,7 @@ def particles(plume, below):
             yield ([(x, y), (x + 2, y), (x + 2, y + 1), (x, y + 1)],) + colour + (True,)
 
 
-def polygons(camx, camz, camh, yaw, tilt, below, plume=PL.EMPTY):
+def polygons(camx, camz, camh, yaw, tilt, below, plume=PL.EMPTY, visited=1):
     """Everything of a picture in drawing order: (points, ramp, level)."""
     sx, sy = corners(camx, camz, camh)
     cols = SH.matrix(yaw, tilt)
@@ -196,6 +197,9 @@ def polygons(camx, camz, camh, yaw, tilt, below, plume=PL.EMPTY):
     tx, tz = camx >> 8, camz >> 8
     fz = (camz & 255) * L.T >> 8
     n = L.TILESX + 1
+    painted = pad_in_view(camx, camz)
+    if painted and painted[2] < row:                # the craft goes over the number
+        row = painted[2]
     for k in range(L.TILESZ - 1, -1, -1):
         tiles = L.TMAP[(tz + k) & L.MASK]
         q = L.fog_step(k, fz)
@@ -214,6 +218,8 @@ def polygons(camx, camz, camh, yaw, tilt, below, plume=PL.EMPTY):
                 rf, rb = (L.RECIPZ[L.ZNEAR + j * L.T - fz] for j in (k, k + 1))
                 for pts, ramp, level in OBJ.faces(kind, [(sx[i], sy[i]) for i in ids], rf, rb, k >= OBJ.FULL_ROWS):
                     yield pts, ramp, L.fogged(level, q)
+        if painted and k == painted[2]:
+            yield from pad_number(camx, camz, camh, visited, *painted)
         if k == row:
             for tri in ((0, 1, 2), (0, 2, 3)):
                 yield [shade[i] for i in tri], "craft", 0
@@ -225,7 +231,9 @@ def start():
     """Standing on the pad with a full tank."""
     return {"x": F.STARTX << 8, "z": F.STARTZ << 8, "alt": F.STARTALT, "vx": 0, "vz": 0, "vy": 0,
             "yaw": 0, "tilt": 0, "mode": F.LANDED, "timer": 0, "fuel": F.FUEL_MAX, "score": 0, "armed": 0,
-            "plume": PL.EMPTY, "rng": PL.SEED, "pad": 0}
+            "plume": PL.EMPTY, "rng": PL.SEED, "pad": 0, "visited": 1, "lives": GM.LIVES, "score": 0,
+            "bonus": GM.BONUS, "sub": 0, "win": 0,
+            "target": next_target(craft_cell(F.STARTX & 0x3FFFF, F.STARTZ & 0x3FFFF), 1)}
 
 
 def engine(s, joy):
@@ -261,14 +269,55 @@ def engine(s, joy):
     return emit, vyb, exv
 
 
+def next_target(cell, visited):
+    """The nearest pad not visited yet, GM.NONE if there is none."""
+    left = [(max(map(abs, towards(cell, p))), i) for i, p in enumerate(PADS) if not visited >> i & 1]
+    return min(left)[1] if left else GM.NONE
+
+
+def respawn(s):
+    """Back on the pad last stood on, with a full tank; the game goes on."""
+    fresh = start()
+    for axis, k in (("x", 0), ("z", 1)):
+        fresh[axis] = (fresh[axis] + ((PADS[s["pad"]][k] - PADS[0][k]) << 16)) & POS_MASK
+    fresh["alt"] = (PADS[s["pad"]][2] + F.GEAR) * 256
+    for k in ("pad", "visited", "lives", "score", "target", "win", "sub"):
+        fresh[k] = s[k]
+    return fresh
+
+
+def arrive(s):
+    """The craft stands on a pad."""
+    cell = craft_cell(F.cam_x(s), F.cam_z(s))
+    pad = nearest_pad(cell)
+    s["pad"] = pad
+    if s["visited"] >> pad & 1:
+        return
+    s["visited"] |= 1 << pad
+    s["score"] += 100 + (s["fuel"] >> 8) + s["bonus"]
+    s["bonus"] = GM.BONUS
+    s["target"] = next_target(cell, s["visited"])
+    if s["target"] == GM.NONE:
+        s["win"] = GM.WIN_TICKS
+
+
 def tick(state, joy):
     """One video frame of flying (ref/lander_fly.py fly_step without shots)."""
     s = dict(state)
     exhaust, fresh = (0, 0, 0), False
-    if s["mode"] == F.CRASHED:
+    s["sub"] = (s["sub"] + 1) % GM.BONUS_TICKS
+    if s["sub"] == 0 and s["bonus"]:
+        s["bonus"] -= 1
+    if s["win"]:
+        s["win"] -= 1
+        if s["win"] == 0:
+            s, fresh = start(), True            # all nine were visited: a new game
+    if fresh:
+        pass
+    elif s["mode"] == F.CRASHED:
         s["timer"] -= 1
         if s["timer"] == 0:
-            s, fresh = start(), True            # try again from the pad, with a full tank
+            s, fresh = respawn(s) if s["lives"] else start(), True
         else:
             s["yaw"] = (s["yaw"] + 16) & 255    # tumble
     else:
@@ -276,9 +325,12 @@ def tick(state, joy):
         exhaust = engine(s, joy)
     if not fresh:
         s["plume"], s["rng"] = PL.step(s["plume"], s["rng"], *exhaust)
+    before = s["mode"]
     F._contact(s)
-    if s["mode"] == F.LANDED:                   # remember the pad: the radar points elsewhere
-        s["pad"] = nearest_pad(craft_cell(F.cam_x(s), F.cam_z(s)))
+    if s["mode"] == F.CRASHED and before != F.CRASHED:
+        s["lives"] -= 1
+    if s["mode"] == F.LANDED:
+        arrive(s)
     return s
 
 
@@ -293,7 +345,9 @@ def picture(state, stats=None):
     """The picture of a state."""
     camh, below = F.view(state)
     return render(F.cam_x(state), F.cam_z(state), camh, state["yaw"], state["tilt"], below=below, stats=stats,
-                  plume=state["plume"], pad=state["pad"])
+                  plume=state["plume"], target=state["target"],
+                  bar=(state["visited"], state["target"], state["lives"], state["score"],
+                       state["vx"], state["vz"], state["vy"]))
 
 
 def spans_of(pts):
@@ -301,7 +355,7 @@ def spans_of(pts):
     screen, edges going down bound it on the right, edges going up on the left, and an edge is walked
     from its top end with x in 1/128 pixel (x + 1/2 at the top row, the slope truncated toward zero)."""
     ys = [y for _, y in pts]
-    top, bottom = max(0, min(ys)), min(H, max(ys))
+    top, bottom = max(0, min(ys)), min(GM.HUD_TOP, max(ys))
     if top >= bottom:
         return []
     left, right = [W] * H, [0] * H
@@ -315,7 +369,7 @@ def spans_of(pts):
         slope = (abs(x1 - x0) << 7) // (y1 - y0)
         if x1 < x0:
             slope = -slope
-        for y in range(max(y0, 0), min(y1, H)):
+        for y in range(max(y0, 0), min(y1, GM.HUD_TOP)):
             side[y] = max(0, min(W, (x0 * 128 + 64 + slope * (y - y0)) >> 7))
     return [(y, left[y], right[y]) for y in range(top, bottom) if left[y] < right[y]]
 
@@ -354,14 +408,16 @@ def radar_colour(x, z):
     return RADAR_HIGH if low >= RADAR_HIGH_FROM else RADAR_MID if low >= RADAR_MID_FROM else RADAR_LOW
 
 
-def radar(img, camx, camz, pad=0):
+def radar(img, camx, camz, target=GM.NONE):
     cx, cz = craft_cell(camx, camz)
     for j in range(RADAR_D):
         for i in range(RADAR_W):
             img[RADAR_Y + j][RADAR_X + i] = radar_colour((cx - RADAR_W // 2 + i) % WD.C, (cz + RADAR_J - j) % WD.C)
     for row in img[RADAR_Y + RADAR_J - 1:RADAR_Y + RADAR_J + 2]:        # the craft: two bytes, three rows
         row[RADAR_X + RADAR_W // 2 - 2:RADAR_X + RADAR_W // 2 + 2] = [RADAR_MARK] * 4
-    way = towards((cx, cz), PADS[nearest_pad((cx, cz), pad)])
+    if target == GM.NONE:
+        return
+    way = towards((cx, cz), PADS[target])
     far = max(map(abs, way))
     # dots short of the pad, and one on the pad itself if the radar shows it
     for r in [r for r in RADAR_DOTS if far > r + 1] + ([far] if 2 < far <= RADAR_NEAR else []):
@@ -371,10 +427,11 @@ def radar(img, camx, camz, pad=0):
             row[RADAR_X + left:RADAR_X + left + 2] = [RADAR_DOT] * 2
 
 
-def render(camx, camz, camh=L.CAMH, yaw=0, tilt=0, below=SH.BELOW, stats=None, plume=PL.EMPTY, pad=0):
+def render(camx, camz, camh=L.CAMH, yaw=0, tilt=0, below=SH.BELOW, stats=None, plume=PL.EMPTY, target=GM.NONE,
+           bar=(1, 1, GM.LIVES, 0)):
     img = [[BLACK] * W for _ in range(H)]
     records = [0] * H
-    for pts, ramp, level, *dot in list(polygons(camx, camz, camh, yaw, tilt, below, plume)):
+    for pts, ramp, level, *dot in list(polygons(camx, camz, camh, yaw, tilt, below, plume, bar[0])):
         colours = pair(ramp, level)
         spans = spans_of(pts)
         for y, left, right in spans:
@@ -388,8 +445,35 @@ def render(camx, camz, camh=L.CAMH, yaw=0, tilt=0, below=SH.BELOW, stats=None, p
             stats["bytes"] += sum(((b + 1) >> 1) - (a >> 1) for _, a, b in spans)
     if stats is not None:
         stats["records"] = max(records)
-    radar(img, camx, camz, pad)
+    radar(img, camx, camz, target)
+    GM.hud(img, *bar)
     return img
+
+
+# ------------------------------------------------------------ the number on a pad
+def pad_in_view(camx, camz):
+    """(pad, column, row) of the pad whose 3 x 3 tiles all lie in the view, or None."""
+    tx, tz = camx >> 8, camz >> 8
+    for i, (px, pz, _) in enumerate(PADS):
+        c, k = (px - (tx - L.TILESX // 2)) & L.MASK, (pz - tz) & L.MASK
+        if c <= L.TILESX - WD.PADN and k <= L.TILESZ - WD.PADN:
+            return i, c, k
+    return None
+
+
+def pad_number(camx, camz, camh, visited, pad, c, k):
+    """The polygons of the number painted on the pad that starts at view column c, row k."""
+    fx, fz = (camx & 255) * L.T >> 8, (camz & 255) * L.T >> 8
+    high = PADS[pad][2]
+    ramp = "land" if visited >> pad & 1 else "roof"
+    level = L.fogged(6, L.fog_step(k, fz))
+
+    def point(x, z):
+        r = L.RECIPZ[L.ZNEAR + k * L.T + z - fz]
+        return (CX + (((c * L.T + x - L.TILESX // 2 * L.T - fx) * r) >> 7)), CY + ((camh - high) * r >> 7)
+
+    for x0, x1, z0, z1 in GM.digit_rects(pad + 1):
+        yield [point(x0, z0), point(x0, z1), point(x1, z1), point(x1, z0)], ramp, level
 
 
 # VICE's "pepto" palette, for the preview only

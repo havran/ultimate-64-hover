@@ -52,3 +52,5 @@ __pycache__/
 /mega/land_hi.inc
 /mega/land_low.inc
 /mega/land_map.inc
+/mega/land_rects.inc
+/mega/land_hud.inc

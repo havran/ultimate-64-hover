@@ -24,6 +24,8 @@ TURBO   = $8f
 XBIG    = 1             ; poly16.asm: x is 16 bit
 SCRW    = 320
 SCRBOT  = 144
+CLIPBOT = HUD_TOP        ; the landscape ends here, the bar is below (mission.asm)
+FULLROWS = HUD_TOP       ; and its rows' span bytes hold its tables
 QTAB    = $e000
 OCCLUDE = 0
 FLY     = 1             ; flight.asm; craft_math.asm: fire does not mask a direction
@@ -188,6 +190,7 @@ phase2
 .fi
         jsr show_picture
         jsr radar_draw
+        jsr hud_update
 .if !TEST
         lda #0
         sta barnow
@@ -379,6 +382,7 @@ snext   txa
         .include "world.asm"
         .include "plume.asm"
         .include "objects.asm"
+        .include "mission.asm"
         .include "../craft_math.asm"
 
 ; ------------------------------------------------------------ a picture
@@ -625,13 +629,14 @@ start_up
         sta vbl
         sta lastvbl
         sta late
-        jsr fly_start
+        jsr game_new
         lda #$ff
         sta joyinj
         lda #2
         sta hold
         lda #8
         sta phase
+        jsr copy_rects          ; last: the bar's rows are clear_all's no longer
         jmp booted
 
 ; the tables to $0400 and $f000, the code under the I/O to TRI
@@ -664,5 +669,43 @@ qtab_init
 
 reu_init
         #reuinit
+
+; the rectangles of the numbers on the pads go to the free bytes under the vectors
+RECTS   = $ff60
+rects_load
+        .logical RECTS
+        .include "land_rects.inc"
+rects_end
+        .cerror * > $fffa, "the rectangles run into the vectors"
+        .here
+
+; the bar's tables: three blocks of 96 bytes, behind the pixels of its first rows
+HUDTAB  = (BUF + HUD_TOP) * 256 + 160
+hud_load
+        .include "land_hud.inc"
+
+copy_rects
+        ldx #rects_end - RECTS
+-       lda rects_load - 1,x
+        sta RECTS - 1,x
+        dex
+        bne -
+        ldx #95
+-       lda hud_load,x
+        sta HUDTAB,x
+        lda hud_load + 96,x
+        sta HUDTAB + 256,x
+        lda hud_load + 192,x
+        sta HUDTAB + 512,x
+        dex
+        bpl -
+        ldx #160                ; the pixels of the bar's rows
+        lda #0
+-       .for hy = HUD_TOP, hy < SCRBOT, hy += 1
+        sta (BUF + hy) * 256 - 1,x
+        .next
+        dex
+        bne -
+        rts
         .cerror * > $d000, "the program loads into the I/O"
         .cerror low_load > BUF * 256, "code and tables overlap the picture"

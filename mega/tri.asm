@@ -125,7 +125,7 @@ tri_draw
         bmi top0
         bne tnone
         lda vyl,x
-        cmp #SCRBOT
+        cmp #CLIPBOT
         bcc toprow
 tnone   rts
 top0    lda #0
@@ -134,9 +134,9 @@ toprow  sta row
         bmi tnone
         bne botmax
         lda vyl,y
-        cmp #SCRBOT
+        cmp #CLIPBOT
         bcc botrow
-botmax  lda #SCRBOT
+botmax  lda #CLIPBOT
 botrow  sta ybot
         lda row
         cmp ybot
@@ -200,7 +200,7 @@ setclip sta tclip
         lda vyh,y
         bne slow
         lda vyl,y
-        cmp #SCRBOT + 1
+        cmp #CLIPBOT + 1
         bcs slow
         lda #<fsegment
         sta segto + 1
@@ -433,9 +433,9 @@ next    ldy \1                  ; Y = the edge's top vertex
         bmi none
         bne most
         lda vyl,x
-        cmp #SCRBOT
+        cmp #CLIPBOT
         bcc set
-most    lda #SCRBOT
+most    lda #CLIPBOT
         bne set
 none    lda #0
 set     cmp row

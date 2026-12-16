@@ -522,13 +522,18 @@ scell   sec
 +       ldy scsave
         rts
 
-; A = a pad to leave out ($ff: none): nidx = the pad nearest to ccx, ccz (the first of equals)
-nearest sta nbut
-        lda #$ff
+; nskip = the pads to leave out (a bit each): nidx = the nearest of the others to ccx, ccz (the
+; first of equals), 255 if none is left
+nearest lda #$ff
         sta nbest
+        sta nidx
         ldx #NPADS - 1
-nloop   cpx nbut
-        beq nnext
+nloop   lda nskip
+        and bitlo,x
+        bne nnext
+        lda nskip + 1
+        and bithi,x
+        bne nnext
         jsr way
         cmp nbest
         beq ntake
@@ -618,10 +623,10 @@ radrow  lda radz
         sta (BUF + mrow) * 256 + RADAR_W / 4
         .next
 
-        lda f_pad               ; dots towards the nearest pad but the one last stood on
-        jsr nearest
-        ldx nidx
-        jsr way
+        ldx m_target            ; dots towards the target
+        bpl +
+        rts
++       jsr way
         sta nfar
         ldy #0
 dloop   lda radar_r,y           ; a dot short of the pad only
@@ -740,7 +745,7 @@ ccz     .byte 0
 ndx     .byte 0
 ndz     .byte 0
 ntmp    .byte 0
-nbut    .byte 0
+nskip   .word 0
 nbest   .byte 0
 nidx    .byte 0
 nfar    .byte 0

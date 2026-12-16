@@ -116,6 +116,49 @@ def main():
     low.append(bytes_block("c_recip", [SH.recip(z) for z in range(-64, 64)]))
     out.append(bytes_block("c_dir", [255 if d is None else d for d in SH.DIRECTIONS]))
     out.append(bytes_block("noisetab", G.WD.NOISE))
+    game = G.GM
+    start = G.start()
+    roof, land = ramps.index("roof") * 16 + 6, ramps.index("land") * 16 + 6
+    for name, value in (("HUD_TOP", game.HUD_TOP), ("GK_LIVES", game.LIVES), ("GK_BONUS", game.BONUS),
+                        ("GK_BONUS_TICKS", game.BONUS_TICKS), ("GK_WIN", game.WIN_TICKS), ("GK_TARGET0", start["target"]),
+                        ("GK_RED", game.RED), ("GK_GREEN", game.GREEN), ("GK_WHITE", game.WHITE),
+                        ("GK_SHIP_TOP", game.SHIP_TOP), ("SQUARE_W", game.SQUARE_W),
+                        ("HICON_BYTE", game.HICON_BYTE), ("HSPEED_BYTE", game.HSPEED_BYTE),
+                        ("VICON_BYTE", game.VICON_BYTE), ("VSPEED_BYTE", game.VSPEED_BYTE),
+                        ("SCORE_BYTE", game.SCORE_BYTE),
+                        ("DIGIT_RED", roof), ("DIGIT_GREEN", land)):
+        out.append("%s = %d" % (name, value))
+    assert game.NONE == 255 and game.WIN_TICKS < 256 and len(G.PADS) == 9 and game.SCORE_DIGITS == 4
+    assert game.HUD_TOP + 12 == G.H and G.RADAR_D <= game.HUD_TOP and len(game.SHIP) == 8
+    hud = [[], [], []]                                      # loaded behind the bar's rows: 96 bytes each
+    hud[0].append(("font", [sum(bit << (7 - x) for x, bit in enumerate(game.glyph_row(d, row)))
+                                    for d in range(len(game.FONT)) for row in range(5)]))
+    colour = {".": 0, "w": game.WHITE, "g": game.GREY}
+    hud[2].append(("shipimg", [colour[line[x]] | colour[line[x + 1]] << 4
+                               for line in game.SHIP for x in range(0, 12, 2)]))
+    hud[0].append(("lifecol", [game.LIFE_BYTE + game.LIFE_STEP * i for i in range(3)]))
+    hud[0].append(("sqcol", [game.SQUARE_BYTE + game.SQUARE_STEP * i for i in range(9)]))
+    spawns = [[(base + ((p[k] - G.PADS[0][k]) << 8)) & (G.POS_MASK >> 8) for p in G.PADS]
+              for base, k in ((F.STARTX, 0), (F.STARTZ, 1))]
+    for axis, values in zip("xz", spawns):
+        for byte in range(3):
+            hud[1].append(("spawn_%s%d" % (axis, byte), [v >> 8 * byte & 255 for v in values]))
+    hud[1].append(("spawn_alt", [p[2] + F.GEAR for p in G.PADS]))
+    rects = [game.digit_rects(n) for n in range(1, 10)]
+    hud[0].append(("rect_first", [sum(len(r) for r in rects[:n]) for n in range(10)]))
+    lines = []
+    for k, tables in enumerate(hud):
+        at = 0
+        for name, values in tables:
+            lines.append("%s = HUDTAB + %d" % (name, 256 * k + at))
+            lines.append("        .byte %s" % ", ".join(map(str, values)))
+            at += len(values)
+        assert at <= 96, (k, at)
+        lines.append("        .fill %d, 0" % (96 - at))
+    open(os.path.join(HERE, "land_hud.inc"), "w", newline="\n").write("\n".join(lines) + "\n")
+    high = [bytes_block(name, [r[k] for digit in rects for r in digit])    # loaded to $ff60
+            for k, name in enumerate(("rect_x0", "rect_x1", "rect_z0", "rect_z1"))]
+    open(os.path.join(HERE, "land_rects.inc"), "w", newline="\n").write("\n".join(high) + "\n")
     objects = G.OBJ
     kinds = [objects.SPEC[k] for k in (1, 2, 3, 4)]
     for name, value in (("OBJ_EMPTY", objects.EMPTY), ("OBJ_PADCLEAR", objects.PAD_CLEAR), ("OBJ_ROWS", objects.ROWS), ("OBJ_FULL", objects.FULL_ROWS),

@@ -317,7 +317,8 @@ tnext   jsr obj_tile            ; what stands on it
         cmp #TILESX
         beq +
         jmp tcoll
-+       lda krow
++       jsr pad_row             ; the number painted on a pad
+        lda krow
         cmp c_srow
         bne +
         jsr draw_shadow
@@ -419,7 +420,7 @@ cshad   ldx c_i
         lsr a
         lsr a
         sta c_srow
-        rts
+        jmp pad_find
 
 ; screen x of point X: CX + A or CX - A by the sign of c_cx
 put_x   bit c_cx

@@ -130,7 +130,7 @@ def expected(state, stats=None):
     return G.H_buffer(G.picture(state, stats=stats))
 
 
-FIELDS = (("camx", 2), ("camz", 2), ("f_xh", 1), ("f_zh", 1), ("f_pad", 1), ("f_xfrac", 1), ("f_zfrac", 1), ("f_alt", 2), ("f_vx", 2), ("f_vz", 2),
+FIELDS = (("camx", 2), ("camz", 2), ("f_xh", 1), ("f_zh", 1), ("f_pad", 1), ("m_visited", 2), ("m_target", 1), ("m_lives", 1), ("m_score", 2), ("m_bonus", 1), ("m_sub", 1), ("m_win", 1), ("f_xfrac", 1), ("f_zfrac", 1), ("f_alt", 2), ("f_vx", 2), ("f_vz", 2),
           ("f_vy", 2), ("c_yaw", 1), ("c_tilt", 1), ("f_mode", 1), ("f_timer", 1), ("f_fuel", 2))
 MODES = {G.F.FLYING: "flying", G.F.LANDED: "landed", G.F.CRASHED: "crashed"}
 
@@ -138,7 +138,9 @@ MODES = {G.F.FLYING: "flying", G.F.LANDED: "landed", G.F.CRASHED: "crashed"}
 def fields(state):
     """A state as the bytes the program keeps (the timer counts only while crashed)."""
     return {"camx": state["x"] >> 8 & 0xFFFF, "camz": state["z"] >> 8 & 0xFFFF, "f_xh": state["x"] >> 24,
-            "f_zh": state["z"] >> 24, "f_pad": state["pad"], "f_xfrac": state["x"] & 255,
+            "f_zh": state["z"] >> 24, "f_pad": state["pad"], "m_visited": state["visited"], "m_target": state["target"],
+            "m_lives": state["lives"], "m_score": state["score"], "m_bonus": state["bonus"], "m_sub": state["sub"],
+            "m_win": state["win"], "f_xfrac": state["x"] & 255,
             "f_zfrac": state["z"] & 255, "f_alt": state["alt"], "f_vx": state["vx"] & 0xFFFF,
             "f_vz": state["vz"] & 0xFFFF, "f_vy": state["vy"] & 0xFFFF, "c_yaw": state["yaw"],
             "c_tilt": state["tilt"], "f_mode": state["mode"], "f_timer": state["timer"], "f_fuel": state["fuel"]}
@@ -223,6 +225,13 @@ def pose(rnd, n):
         state["vx"], state["vz"] = rnd.randrange(-300, 301), rnd.randrange(-300, 301)
         state["vy"] = rnd.randrange(-260, 0)
         state["tilt"] = rnd.choice((0, 0, 2, 4, 6, 8))
+    # the game: any pads visited, any lives and score; sometimes about to start anew
+    state["visited"] = rnd.choice((1, rnd.randrange(512) | 1, 511 ^ 1 << rnd.randrange(1, 9)))
+    state["target"] = rnd.choice([i for i in range(9) if not state["visited"] >> i & 1] or [G.GM.NONE])
+    state["lives"] = rnd.randrange(state["mode"] != F.CRASHED, G.GM.LIVES + (state["mode"] != F.CRASHED))
+    state["score"], state["bonus"] = rnd.randrange(9000), rnd.randrange(G.GM.BONUS + 1)
+    state["sub"] = rnd.randrange(G.GM.BONUS_TICKS)
+    state["win"] = rnd.choice((0, 0, 0, 0, 1, 2, rnd.randrange(1, G.GM.WIN_TICKS)))
     state["rng"] = rnd.randrange(1, 256)
     state["plume"] = tuple((rnd.randrange(48), rnd.randrange(84), rnd.randrange(-5, 6), rnd.randrange(-2, 9),
                             rnd.randrange(1, G.PL.LIFE + 1)) if rnd.random() < 0.6 else G.PL.DEAD
@@ -260,6 +269,7 @@ def poses(count):
         machine.mem[labels["joyinj"]] = ~joy & 0xFF
         want = G.advance(state, joy)
         put(machine, state)
+        machine.mem[labels["m_dirty"]] = 1
         machine.run_to(labels["frame_done"])
         check_state(machine, want, "pose %d %s joy %d" % (n, state, joy))
         check_windows(machine, "pose %d" % n)
@@ -295,6 +305,7 @@ def flight(pictures, seed, kind="random"):
     if kind == "tour":                          # begin high up, just short of the world's seam
         state = dict(state, mode=G.F.FLYING, x=506 << 16, z=504 << 16, alt=200 * 256)
         put(machine, state)
+        machine.mem[labels["m_dirty"]] = 1
     one, two, records = [], [], 0
     tiles = [set(), set()]
     events = {"took off": 0, "landed": 0, "crashed": 0}
@@ -324,6 +335,71 @@ def flight(pictures, seed, kind="random"):
     print("    tile columns seen %d, rows %d (of %d)" % (len(tiles[0]), len(tiles[1]), G.L.MAPN))
     assert records <= 32 and max(two) < FREE
     return events
+
+
+def mission():
+    """A whole game: all nine pads, the win, then crashes until no life is left."""
+    F, machine = G.F, build()
+    labels = machine.labels
+    state = G.start()
+    count, worst, games = [0], [0], []
+
+    def picture(joy=0):
+        nonlocal state
+        machine.mem[labels["joyinj"]] = ~joy & 0xFF
+        state = G.advance(state, joy)
+        worst[0] = max(worst[0], machine.run_to(labels["phase2"]))
+        machine.run_to(labels["frame_done"])
+        count[0] += 1
+        check_state(machine, state, "mission picture %d" % count[0])
+        compare(buffer(machine), expected(state), "mission picture %d %s" % (count[0], state))
+
+    def over(i, height):
+        nonlocal state
+        p = G.PADS[i]
+        dx, dz = ((p[k] - G.PADS[0][k]) << 16 for k in (0, 1))
+        state = dict(state, mode=F.FLYING, x=((F.STARTX << 8) + dx) & G.POS_MASK,
+                     z=((F.STARTZ << 8) + dz) & G.POS_MASK, alt=(p[2] + F.GEAR + height) * 256,
+                     vx=0, vz=0, vy=0, tilt=0, yaw=0)
+        put(machine, state)
+
+    def land(i):
+        over(i, 6)
+        for _ in range(40):
+            picture()
+            if state["mode"] == F.LANDED:
+                return
+        raise AssertionError("no landing on pad %d" % (i + 1))
+
+    def crash(i):
+        over(i, 90)
+        for _ in range(200):
+            picture()
+            if state["mode"] == F.CRASHED:
+                break
+        assert state["mode"] == F.CRASHED, "no crash"
+        lives = state["lives"]
+        for _ in range(60):
+            picture()
+            if state["mode"] != F.CRASHED:
+                return lives
+        raise AssertionError("no new start after the crash")
+
+    for i in range(1, 9):
+        land(i)
+        assert state["visited"] == (2 << i) - 1, bin(state["visited"])
+        if i == 4:
+            assert crash(6) == 2 and state["pad"] == 4 and state["visited"] == 31, state     # back on pad 5
+    assert state["target"] == G.GM.NONE and state["win"], state
+    score = state["score"]
+    for _ in range(G.GM.WIN_TICKS // G.TICKS + 2):
+        picture()
+    assert state["visited"] == 1 and state["score"] == 0 and state["lives"] == 3, state
+    print("mission: all nine pads, score %d, then a new game" % score)
+    land(1)
+    lives = [crash(3) for _ in range(3)]
+    assert lives == [2, 1, 0] and state["visited"] == 1 and state["lives"] == 3 and state["pad"] == 0, (lives, state)
+    print("mission: three crashes, then a new game; %d pictures and states exact, phase 1 max %d" % (count[0], worst[0]))
 
 
 def whole_program(pictures, phase, joy):
@@ -412,6 +488,7 @@ def main():
     if not quick:
         events.append(flight(200, 2))
     flight(48 if quick else 300, 3, "tour")
+    mission()
     for key in ("took off", "landed", "crashed"):
         assert any(e[key] for e in events) or quick, "no flight %s" % key
     whole_program(5 if quick else 12, 0, FIRE | UP)

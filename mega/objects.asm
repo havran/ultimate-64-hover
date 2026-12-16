@@ -424,7 +424,11 @@ oface   lda oft0,x
         adc ocol
         tax
         lda obj_col,x
-        pha
+        jsr ocolour
+        jmp tri_face
+
+; tpat = the colour A (ramp * 16 + level) in the fog that ofog points at
+ocolour pha
         and #15
         tax
 ofog    lda fogtab,x            ; (patched: the row's)
@@ -435,7 +439,7 @@ ofog    lda fogtab,x            ; (patched: the row's)
         tax
         lda pidtab,x
         sta tpat
-        jmp tri_face
+        rts
 
 ; A <> 0 if face X's first three points run clockwise on screen: (q - p) x (s - p) > 0, from the
 ; low bytes (every difference fits one)

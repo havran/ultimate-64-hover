@@ -111,7 +111,7 @@ pdloop  lda pl_age,x
         lsr a
         clc
         adc pltop
-        cmp #SCRBOT
+        cmp #CLIPBOT
         bcs pdnext
         tay
         lda cnt,y

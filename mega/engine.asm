@@ -8,6 +8,7 @@
         .weak
 ENGFILL = 1             ; 0: the program writes the span lists itself (tri.asm)
 INNER   = 0             ; 1: rows yfull .. yend - 1 get the bytes innl .. 159 - innr drawn whole
+FULLROWS = SCRBOT       ; clear_all leaves the rows from here on to the program
         .endweak
 zmin    = $24           ; phase 2: the bytes a row's spans reach
 zmax    = $25
@@ -38,7 +39,7 @@ clear_all
         tay
         lda #BUF
         sta p0 + 1
-        ldx #SCRBOT
+        ldx #FULLROWS
         tya
 -       sta (p0),y
         iny

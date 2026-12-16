@@ -94,7 +94,21 @@ def _pads(rnd):
     return pads
 
 
-PADS = _pads(_rnd)
+
+
+def _tour(pads):
+    """The pads numbered as a round trip would take them: from the first always on to the nearest
+    one left. Pad i carries the number i + 1."""
+    out, rest = [pads[0]], pads[1:]
+    while rest:
+        x, z, _ = out[-1]
+        near = min(rest, key=lambda p: max(abs((p[0] - x + N // 2) % N - N // 2), abs((p[1] - z + N // 2) % N - N // 2)))
+        rest.remove(near)
+        out.append(near)
+    return out
+
+
+PADS = _tour(_pads(_rnd))
 
 
 def pad_cell(pad):
