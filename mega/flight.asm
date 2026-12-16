@@ -4,7 +4,6 @@
 ;
 ;   fly_start   once, and after a crash
 ;   step        one video frame: the joystick, the craft's motion, the ground, the camera
-;   fuel_bar    the fuel left into FBAR, which the display interrupt shows above the picture
 
 ; position (26 bits: fraction \2, \3, the tile's high bits \4) += 7 * velocity \1
 fmove   .macro
@@ -81,8 +80,7 @@ fly_start
         sta f_fuel + 1
         lda #LANDED
         sta f_mode
-        jsr plume_clear
-        jmp fuel_bar
+        jmp plume_clear
 
 step    lda #$ff                ; port A all high: the joystick pulls lines low
         sta $dc00
@@ -432,26 +430,6 @@ fslow   lda f_vel,x
         bne +
         cpy #<(2 * F_LANDVH + 1)
 +       rts
-
-; FBAR: a yellow cell for every 512 of fuel (a last drop still shows one), the rest black
-fuel_bar
-        lda f_fuel + 1
-        lsr a                   ; fuel >> 9
-        bne +
-        lda f_fuel
-        ora f_fuel + 1
-        beq +
-        lda #1
-+       sta c_tmp
-        ldx #FBARN - 1          ; (the last cell is past a full tank: it ends the bar)
--       lda #0
-        cpx c_tmp
-        bcs +
-        lda #F_FUELCOL
-+       sta FBAR,x
-        dex
-        bpl -
-        rts
 
 f_vel                           ; vx, vz, vy: 16 bit signed each
 f_vx    .word 0

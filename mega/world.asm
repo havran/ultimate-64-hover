@@ -603,7 +603,7 @@ radrow  lda radz
         sta $df02
         txa
         clc
-        adc #BUF
+        adc #BUF + CLIPTOP
         sta $df03
         lda #RADAR_W / 2
         sta $df07
@@ -619,8 +619,8 @@ radrow  lda radz
         bne radrow
         lda #RADAR_MARK * $11   ; the craft
         .for mrow = RADAR_J - 1, mrow < RADAR_J + 2, mrow += 1
-        sta (BUF + mrow) * 256 + RADAR_W / 4 - 1
-        sta (BUF + mrow) * 256 + RADAR_W / 4
+        sta (BUF + CLIPTOP + mrow) * 256 + RADAR_W / 4 - 1
+        sta (BUF + CLIPTOP + mrow) * 256 + RADAR_W / 4
         .next
 
         ldx m_target            ; dots towards the target
@@ -661,7 +661,7 @@ dot     lda ndx
         jsr toward
         eor #$ff
         sec
-        adc #RADAR_J + BUF
+        adc #RADAR_J + BUF + CLIPTOP
         sta wptr + 1
         ldy #0
         lda #RADAR_DOT * $11

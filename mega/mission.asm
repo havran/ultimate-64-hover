@@ -11,8 +11,6 @@
 ;
 ; The bar's rows lie under CLIPBOT: nothing else draws there, so it is written only on a change.
 
-HUDPAGE = BUF + HUD_TOP
-
 game_new
         lda #1
         sta m_visited
@@ -132,11 +130,13 @@ adone   rts
 hud_update
         lda #0
         sta wptr
+        jsr fuel_gauge          ; (gauge_hud.asm)
         lda m_dirty
         bne +
         jmp hud_speed
 +       lda #0
         sta m_dirty
+        jsr fuel_label
 
         ldx #2                  ; the craft left
 hlife   stx hn
@@ -389,7 +389,7 @@ gcol    lda hbg
 hput    pha
         lda hrownum
         clc
-        adc #HUDPAGE
+        adc hpage
         sta wptr + 1
         pla
         sta (wptr),y
@@ -660,6 +660,7 @@ hdig    .byte 0
 hleft   .byte 0
 hbits   .byte 0
 hfg     .byte 0
+hpage   .byte BUF + HUD_TOP      ; the page of the row hput's hrownum counts from
 hmax    .word 0
 
 dg_row  .byte 255

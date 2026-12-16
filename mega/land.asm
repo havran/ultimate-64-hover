@@ -24,8 +24,9 @@ TURBO   = $8f
 XBIG    = 1             ; poly16.asm: x is 16 bit
 SCRW    = 320
 SCRBOT  = 144
-CLIPBOT = HUD_TOP        ; the landscape ends here, the bar is below (mission.asm)
-FULLROWS = HUD_TOP       ; and its rows' span bytes hold its tables
+CLIPTOP = HUD_H          ; the landscape lies between the bar (mission.asm) ...
+CLIPBOT = FUEL_TOP       ; ... and the fuel gauge
+FULLROWS = FUEL_TOP      ; whose rows' span bytes hold tables and code
 QTAB    = $e000
 OCCLUDE = 0
 FLY     = 1             ; flight.asm; craft_math.asm: fire does not mask a direction
@@ -37,7 +38,6 @@ JOY     = 1
 CRAFT   = 1
 
 LINES   = SCRBOT
-FBAR    = $02c0         ; the fuel bar's cells (FBARN bytes), for the display interrupt
 TOPLINE = 59
 LINECYC = 3969
 X0WAIT  = 1036
@@ -156,6 +156,7 @@ main_loop
 .fi
         jsr step                ; a picture is two video frames: two ticks of the world
         jsr step
+        jsr sound
         lda #$34                ; RAM everywhere: the height map is under the I/O
         sta $01
         jsr reset_rows
@@ -383,6 +384,7 @@ snext   txa
         .include "plume.asm"
         .include "objects.asm"
         .include "mission.asm"
+        .include "sound.asm"
         .include "../craft_math.asm"
 
 ; ------------------------------------------------------------ a picture
@@ -574,8 +576,7 @@ c_rx    = hole_a
 c_ry    = c_rx + C_NALL
 c_rz    = c_ry + C_NALL
         .cerror c_rz + C_NALL > line_wait, "the craft's points do not fit their hole"
-scrxlo  = hole_b
-        .cerror scrxlo + NCRAFT + C_NVERT > slide, "scrxlo does not fit its hole"
+scrxlo  .fill NCRAFT + C_NVERT, 0
 scrxhi  = hole_d
         .cerror scrxhi + NCRAFT + C_NVERT > hinib, "scrxhi does not fit its hole"
 
@@ -679,10 +680,13 @@ rects_end
         .cerror * > $fffa, "the rectangles run into the vectors"
         .here
 
-; the bar's tables: three blocks of 96 bytes, behind the pixels of its first rows
-HUDTAB  = (BUF + HUD_TOP) * 256 + 160
+; the bar's tables and part of the sound: blocks of 96 bytes behind the pixels of its first rows
+HUDTAB  = (BUF + FUEL_TOP) * 256 + 160
+HUDBLOCKS = 8
 hud_load
-        .include "land_hud.inc"
+        .include "land_hud.inc"         ; blocks 0 .. 3
+        .include "sound_hud.asm"        ; blocks 4 and 5
+        .include "gauge_hud.asm"        ; blocks 6 and 7
 
 copy_rects
         ldx #rects_end - RECTS
@@ -691,17 +695,32 @@ copy_rects
         dex
         bne -
         ldx #95
--       lda hud_load,x
-        sta HUDTAB,x
-        lda hud_load + 96,x
-        sta HUDTAB + 256,x
-        lda hud_load + 192,x
-        sta HUDTAB + 512,x
+-       .for hb = 0, hb < HUDBLOCKS, hb += 1
+        lda hud_load + hb * 96,x
+        sta HUDTAB + hb * 256,x
+        .next
         dex
         bpl -
+        lda #0                  ; the SID: silent, the voices' envelopes and the volume
+        sta $d404
+        sta $d40b
+        sta $d412
+        sta $d405
+        sta $d40c
+        sta $d413
+        lda #$a6
+        sta $d406
+        lda #$08
+        sta $d409
+        lda #$f0
+        sta $d40d
+        lda #$f8
+        sta $d414
+        lda #$0f
+        sta $d418
         ldx #160                ; the pixels of the bar's rows
         lda #0
--       .for hy = HUD_TOP, hy < SCRBOT, hy += 1
+-       .for hy = FUEL_TOP, hy < SCRBOT, hy += 1
         sta (BUF + hy) * 256 - 1,x
         .next
         dex

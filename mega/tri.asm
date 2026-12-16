@@ -121,14 +121,16 @@ tri_draw
         .next
         stx ri
         stx li
-        lda vyh,x               ; first row: the top, not above the screen
+        lda vyh,x               ; first row: the top, not above CLIPTOP
         bmi top0
         bne tnone
         lda vyl,x
         cmp #CLIPBOT
-        bcc toprow
+        bcc +
 tnone   rts
-top0    lda #0
++       cmp #CLIPTOP
+        bcs toprow
+top0    lda #CLIPTOP
 toprow  sta row
         lda vyh,y               ; the row after the last one
         bmi tnone
@@ -196,6 +198,9 @@ setclip sta tclip
         ldx ri
         lda vyh,x
         bne slow
+        lda vyl,x
+        cmp #CLIPTOP
+        bcc slow
         ldy tbot
         lda vyh,y
         bne slow

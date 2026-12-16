@@ -327,7 +327,7 @@ tnext   jsr obj_tile            ; what stands on it
 +       dec krow
         bmi +
         jmp trowl
-+       jmp fuel_bar
++       rts
 
 ; ------------------------------------------------------------ the craft
 ; rotation, camera height (c_camh), shadow points and the tile row to draw them after

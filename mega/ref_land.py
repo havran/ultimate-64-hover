@@ -4,8 +4,8 @@ The world and the drawing order are ref/lander.py's (view "d": 12 x 12 tiles, CY
 screen offset in hires pixels: twice as many, rounded once. The craft is ref/lander_ship.py's model,
 drawn as polygons into the same picture (no sprites): after the tile row that holds the nearest
 point of its shadow, so nearer land covers it. It flies as ref/lander_fly.py's (thrust, gravity,
-drag, landing on the pad, crashing, fuel), without the objects, shots and score. The fuel is a bar
-above the picture (fuel_cells), not in it. The world is world.py's: 1024 x 1024 tiles, islands in a
+drag, landing on the pad, crashing, fuel), without the objects, shots and score. The bar with the
+game's state and the fuel gauge are in the picture's first and last rows (mission.py). The world is world.py's: 1024 x 1024 tiles, islands in a
 sea, with several pads. A radar at the picture's top left shows 320 x 320 tiles around the craft and
 dots that point to the nearest pad it has not just left.
 
@@ -26,6 +26,7 @@ import objects as OBJ
 import world as WD  # noqa: E402
 import objects as OBJ  # noqa: E402
 import mission as GM  # noqa: E402
+import sound as SD  # noqa: E402
 
 # the world is world.py's, not lander.py's 64 x 64: the modules that look things up read it through L
 PADS = WD.PADS
@@ -95,13 +96,10 @@ SEA_UP = 4                          # the sea's levels this much up its ramp: bl
 BLACK = 0
 GLASS_LEVEL = 6                     # windows and nozzles
 TICKS = 2                           # video frames (ticks of the world) a picture
-# the fuel bar: FUEL_CELLS cells of 4 pixels, each FUEL_SH bits of fuel, on FUEL_ROWS raster lines
-# that start FUEL_ABOVE lines above the picture, at its left edge
-FUEL_CELLS, FUEL_SH, FUEL_ROWS, FUEL_ABOVE, FUEL_COLOUR = 32, 9, 4, 10, 7
 # the radar: RADAR_W x RADAR_D cells, a pixel a cell, the far rows on top; the craft stays in row
 # RADAR_J and column RADAR_W / 2
 RADAR_W, RADAR_D, RADAR_J = 40, 40, 20      # in cells of 4 x 4 tiles, a pixel each
-RADAR_X, RADAR_Y = 0, 0
+RADAR_X, RADAR_Y = 0, GM.HUD_H
 RADAR_PAD, RADAR_SEA, RADAR_LOW, RADAR_MID, RADAR_HIGH = 1, 6, 13, 5, 9
 RADAR_MID_FROM, RADAR_HIGH_FROM = 30, 65        # heights of a tile's near left corner
 RADAR_MARK = 10                                 # light red: the craft
@@ -232,7 +230,7 @@ def start():
     return {"x": F.STARTX << 8, "z": F.STARTZ << 8, "alt": F.STARTALT, "vx": 0, "vz": 0, "vy": 0,
             "yaw": 0, "tilt": 0, "mode": F.LANDED, "timer": 0, "fuel": F.FUEL_MAX, "score": 0, "armed": 0,
             "plume": PL.EMPTY, "rng": PL.SEED, "pad": 0, "visited": 1, "lives": GM.LIVES, "score": 0,
-            "bonus": GM.BONUS, "sub": 0, "win": 0,
+            "bonus": GM.BONUS, "sub": 0, "win": 0, "emit": 0, "snd": SD.start(),
             "target": next_target(craft_cell(F.STARTX & 0x3FFFF, F.STARTZ & 0x3FFFF), 1)}
 
 
@@ -326,6 +324,7 @@ def tick(state, joy):
     if not fresh:
         s["plume"], s["rng"] = PL.step(s["plume"], s["rng"], *exhaust)
     before = s["mode"]
+    s["emit"] = exhaust[0]
     F._contact(s)
     if s["mode"] == F.CRASHED and before != F.CRASHED:
         s["lives"] -= 1
@@ -336,9 +335,11 @@ def tick(state, joy):
 
 def advance(state, joy):
     """The state after one picture with the joystick bits joy (1 = pressed)."""
+    snd = state["snd"]
     for _ in range(TICKS):
         state = tick(state, joy)
-    return state
+    height = (state["alt"] >> 8) - (F.floor_height(state) + F.GEAR)
+    return dict(state, snd=SD.sound(snd, state, height))
 
 
 def picture(state, stats=None):
@@ -347,7 +348,7 @@ def picture(state, stats=None):
     return render(F.cam_x(state), F.cam_z(state), camh, state["yaw"], state["tilt"], below=below, stats=stats,
                   plume=state["plume"], target=state["target"],
                   bar=(state["visited"], state["target"], state["lives"], state["score"],
-                       state["vx"], state["vz"], state["vy"]))
+                       state["vx"], state["vz"], state["vy"], state["fuel"]))
 
 
 def spans_of(pts):
@@ -355,7 +356,7 @@ def spans_of(pts):
     screen, edges going down bound it on the right, edges going up on the left, and an edge is walked
     from its top end with x in 1/128 pixel (x + 1/2 at the top row, the slope truncated toward zero)."""
     ys = [y for _, y in pts]
-    top, bottom = max(0, min(ys)), min(GM.HUD_TOP, max(ys))
+    top, bottom = max(GM.HUD_H, min(ys)), min(GM.FUEL_TOP, max(ys))
     if top >= bottom:
         return []
     left, right = [W] * H, [0] * H
@@ -369,15 +370,9 @@ def spans_of(pts):
         slope = (abs(x1 - x0) << 7) // (y1 - y0)
         if x1 < x0:
             slope = -slope
-        for y in range(max(y0, 0), min(y1, GM.HUD_TOP)):
+        for y in range(max(y0, GM.HUD_H), min(y1, GM.FUEL_TOP)):
             side[y] = max(0, min(W, (x0 * 128 + 64 + slope * (y - y0)) >> 7))
     return [(y, left[y], right[y]) for y in range(top, bottom) if left[y] < right[y]]
-
-
-def fuel_cells(fuel):
-    """The colours of the fuel bar's cells (a last drop still shows one)."""
-    n = fuel >> FUEL_SH or int(fuel > 0)
-    return [FUEL_COLOUR if i < n else 0 for i in range(FUEL_CELLS)]
 
 
 def craft_cell(camx, camz):

@@ -26,8 +26,8 @@ import ref_land as G  # noqa: E402
 
 L, SH = G.L, G.SH
 LINE, TOPLINE = 3969, 59
-IRQLINE = TOPLINE - 7 - G.FUEL_ABOVE
-# what one display (the fuel bar's lines and the picture's) leaves of a PAL frame
+IRQLINE = TOPLINE - 7
+# what one display leaves of a PAL frame
 FREE = LINE * (312 - (TOPLINE + G.H + 1 - IRQLINE))
 FIRST_PIXEL = (59, 1062)            # raster line and cycle of the picture's first write
 UP, DOWN, LEFT, RIGHT, FIRE = 1, 2, 4, 8, 16
@@ -130,7 +130,7 @@ def expected(state, stats=None):
     return G.H_buffer(G.picture(state, stats=stats))
 
 
-FIELDS = (("camx", 2), ("camz", 2), ("f_xh", 1), ("f_zh", 1), ("f_pad", 1), ("m_visited", 2), ("m_target", 1), ("m_lives", 1), ("m_score", 2), ("m_bonus", 1), ("m_sub", 1), ("m_win", 1), ("f_xfrac", 1), ("f_zfrac", 1), ("f_alt", 2), ("f_vx", 2), ("f_vz", 2),
+FIELDS = (("camx", 2), ("camz", 2), ("f_xh", 1), ("f_zh", 1), ("f_pad", 1), ("m_visited", 2), ("m_target", 1), ("m_lives", 1), ("m_score", 2), ("m_bonus", 1), ("m_sub", 1), ("m_win", 1), ("snd_mode", 1), ("snd_vis", 2), ("snd_at", 1), ("snd_left", 1), ("snd_ctrl", 1), ("snd_beep", 1), ("f_xfrac", 1), ("f_zfrac", 1), ("f_alt", 2), ("f_vx", 2), ("f_vz", 2),
           ("f_vy", 2), ("c_yaw", 1), ("c_tilt", 1), ("f_mode", 1), ("f_timer", 1), ("f_fuel", 2))
 MODES = {G.F.FLYING: "flying", G.F.LANDED: "landed", G.F.CRASHED: "crashed"}
 
@@ -140,7 +140,9 @@ def fields(state):
     return {"camx": state["x"] >> 8 & 0xFFFF, "camz": state["z"] >> 8 & 0xFFFF, "f_xh": state["x"] >> 24,
             "f_zh": state["z"] >> 24, "f_pad": state["pad"], "m_visited": state["visited"], "m_target": state["target"],
             "m_lives": state["lives"], "m_score": state["score"], "m_bonus": state["bonus"], "m_sub": state["sub"],
-            "m_win": state["win"], "f_xfrac": state["x"] & 255,
+            "m_win": state["win"], "snd_mode": state["snd"]["mode"], "snd_vis": state["snd"]["visited"],
+            "snd_at": state["snd"]["at"], "snd_left": state["snd"]["left"], "snd_ctrl": state["snd"]["ctrl"],
+            "snd_beep": state["snd"]["beep"], "f_xfrac": state["x"] & 255,
             "f_zfrac": state["z"] & 255, "f_alt": state["alt"], "f_vx": state["vx"] & 0xFFFF,
             "f_vz": state["vz"] & 0xFFFF, "f_vy": state["vy"] & 0xFFFF, "c_yaw": state["yaw"],
             "c_tilt": state["tilt"], "f_mode": state["mode"], "f_timer": state["timer"], "f_fuel": state["fuel"]}
@@ -148,6 +150,7 @@ def fields(state):
 
 def put(machine, state):
     put_plume(machine, state)
+    machine.mem.io[0x400:0x419] = list(state["snd"]["sid"])
     want = fields(state)
     for name, size in FIELDS:
         for k in range(size):
@@ -174,6 +177,8 @@ def check_plume(machine, state, what):
 
 def check_state(machine, state, what):
     check_plume(machine, state, what)
+    sid = tuple(machine.mem.io[0x400:0x419])
+    assert sid == state["snd"]["sid"], "%s: the SID's registers %s, want %s" % (what, sid, state["snd"]["sid"])
     want = fields(state)
     for name, size in FIELDS:
         got = sum(machine.mem[machine.labels[name] + k] << 8 * k for k in range(size))
@@ -232,6 +237,13 @@ def pose(rnd, n):
     state["score"], state["bonus"] = rnd.randrange(9000), rnd.randrange(G.GM.BONUS + 1)
     state["sub"] = rnd.randrange(G.GM.BONUS_TICKS)
     state["win"] = rnd.choice((0, 0, 0, 0, 1, 2, rnd.randrange(1, G.GM.WIN_TICKS)))
+    # what the sound has kept: any last mode and pads, a tune halfway or none
+    state["snd"] = dict(state["snd"], mode=rnd.choice((F.FLYING, F.LANDED, F.CRASHED)),
+                        visited=rnd.choice((1, state["visited"])), beep=rnd.randrange(256),
+                        at=rnd.choice([G.SD.NONE] + [at for at in range(len(G.SD.DATA)) if at in G.SD.START.values()]),
+                        left=0, ctrl=rnd.choice((0x11, 0x81)))
+    if state["snd"]["at"] != G.SD.NONE and rnd.random() < 0.5:
+        state["snd"].update(at=state["snd"]["at"] + 3, left=rnd.randrange(4))
     state["rng"] = rnd.randrange(1, 256)
     state["plume"] = tuple((rnd.randrange(48), rnd.randrange(84), rnd.randrange(-5, 6), rnd.randrange(-2, 9),
                             rnd.randrange(1, G.PL.LIFE + 1)) if rnd.random() < 0.6 else G.PL.DEAD
@@ -239,11 +251,6 @@ def pose(rnd, n):
     if state["mode"] == F.CRASHED:              # (a wreck does not move: only the crash sets this mode)
         state["vx"] = state["vz"] = state["vy"] = 0
     return state
-
-
-def check_bar(machine, state, what):
-    cells = [machine.mem[machine.labels["FBAR"] + i] for i in range(G.FUEL_CELLS + 1)]
-    assert cells == G.fuel_cells(state["fuel"]) + [0], "%s: fuel bar %s for fuel %d" % (what, cells, state["fuel"])
 
 
 def check_windows(machine, what):
@@ -273,7 +280,6 @@ def poses(count):
         machine.run_to(labels["frame_done"])
         check_state(machine, want, "pose %d %s joy %d" % (n, state, joy))
         check_windows(machine, "pose %d" % n)
-        check_bar(machine, want, "pose %d" % n)
         compare(buffer(machine), expected(want), "pose %d %s" % (n, want))
         seen[MODES[want["mode"]]] = seen.get(MODES[want["mode"]], 0) + 1
     print("poses: %d pictures and states exact (%s)" % (count, ", ".join("%s %d" % kv for kv in sorted(seen.items()))))
@@ -319,7 +325,6 @@ def flight(pictures, seed, kind="random"):
         stats = dict(polygons=0, rows=0, bytes=0, records=0)
         check_state(machine, state, "flight %s %d picture %d" % (kind, seed, n))
         check_windows(machine, "flight %s %d picture %d" % (kind, seed, n))
-        check_bar(machine, state, "flight %s %d picture %d" % (kind, seed, n))
         for i, k in enumerate("xz"):
             tiles[i].add(state[k] >> 16)
         compare(buffer(machine), expected(state, stats), "flight %s %d picture %d %s" % (kind, seed, n, state))
@@ -342,7 +347,7 @@ def mission():
     F, machine = G.F, build()
     labels = machine.labels
     state = G.start()
-    count, worst, games = [0], [0], []
+    count, worst, tunes = [0], [0], set()
 
     def picture(joy=0):
         nonlocal state
@@ -352,6 +357,7 @@ def mission():
         machine.run_to(labels["frame_done"])
         count[0] += 1
         check_state(machine, state, "mission picture %d" % count[0])
+        tunes.update(name for name, at in G.SD.START.items() if state["snd"]["at"] == at + 3)
         compare(buffer(machine), expected(state), "mission picture %d %s" % (count[0], state))
 
     def over(i, height):
@@ -388,6 +394,8 @@ def mission():
     for i in range(1, 9):
         land(i)
         assert state["visited"] == (2 << i) - 1, bin(state["visited"])
+        if i == 2:                              # on a pad visited before: only a thud
+            land(1)
         if i == 4:
             assert crash(6) == 2 and state["pad"] == 4 and state["visited"] == 31, state     # back on pad 5
     assert state["target"] == G.GM.NONE and state["win"], state
@@ -399,7 +407,8 @@ def mission():
     land(1)
     lives = [crash(3) for _ in range(3)]
     assert lives == [2, 1, 0] and state["visited"] == 1 and state["lives"] == 3 and state["pad"] == 0, (lives, state)
-    print("mission: three crashes, then a new game; %d pictures and states exact, phase 1 max %d" % (count[0], worst[0]))
+    assert tunes == set(G.SD.TUNES), "tunes heard: %s" % sorted(tunes)
+    print("mission: every tune heard; three crashes, then a new game; %d pictures and states exact, phase 1 max %d" % (count[0], worst[0]))
 
 
 def whole_program(pictures, phase, joy):
@@ -411,11 +420,9 @@ def whole_program(pictures, phase, joy):
     mpu.processorCycles = 0
     want = {bytes(v for row in [[0] * G.W for _ in range(G.H)] for v in row): -1}
     state = G.start()
-    bars = [G.fuel_cells(state["fuel"]) + [0]]
     for n in range(pictures):
         state = G.advance(state, joy)
         want[bytes(v for row in G.picture(state) for v in row)] = n
-        bars.append(G.fuel_cells(state["fuel"]) + [0])
     flag, inside, writes, shown, last = False, False, [], [], phase
     drawing, longest, cut, held = None, 0, 0, False
     videoframes = 2 * pictures
@@ -460,13 +467,7 @@ def whole_program(pictures, phase, joy):
         mpu.step()
         if inside and op == 0x40:
             inside = False
-            # black, the fuel bar, the picture, black
-            n = G.FUEL_CELLS + 1
-            picture = 1 + G.FUEL_ROWS * n
-            for row in range(G.FUEL_ROWS):
-                at = 1 + row * n
-                assert writes[at:at + n] in bars, "video frame %d: fuel bar %s" % (len(shown), writes[at:at + n])
-                assert stamps[at] == (TOPLINE - G.FUEL_ABOVE + row, stamps[1][1]), (row, stamps[at], stamps[1])
+            picture = 1                         # black, the picture, black
             assert stamps[picture] == FIRST_PIXEL, "the picture has moved to %s" % (stamps[picture],)
             got = bytes(v for i, v in enumerate(writes[picture:-1]) if i % (G.W + 1) != G.W)
             assert got in want, "video frame %d shows no complete picture of the flight" % len(shown)

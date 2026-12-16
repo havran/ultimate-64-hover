@@ -113,6 +113,8 @@ pdloop  lda pl_age,x
         adc pltop
         cmp #CLIPBOT
         bcs pdnext
+        cmp #CLIPTOP
+        bcc pdnext
         tay
         lda cnt,y
         beq pdnext              ; the list is full

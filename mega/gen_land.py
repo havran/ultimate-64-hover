@@ -47,8 +47,7 @@ def main():
                         ("F_LANDVY", F.LAND_VY), ("F_LANDVH", F.LAND_VH), ("F_LANDTILT", F.LAND_TILT),
                         ("F_CRASH", F.CRASH_FRAMES), ("F_CAMOVER", G.CAM_OVER), ("F_FUELMAX", F.FUEL_MAX), ("F_BURN", F.FUEL_BURN),
                         ("F_SIDEBURN", F.SIDE_BURN), ("F_REFUEL", F.REFUEL), ("C_BELOW", SH.BELOW),
-                        ("C_RBMAX", SH.RBMAX), ("C_RECIP0", SH.R0), ("FBARN", G.FUEL_CELLS + 1), ("FUELH", G.FUEL_ROWS),
-                        ("FUELK", G.FUEL_ABOVE), ("F_FUELCOL", G.FUEL_COLOUR),
+                        ("C_RBMAX", SH.RBMAX), ("C_RECIP0", SH.R0),
                         ("PL_NP", G.PL.NP), ("PL_LIFE", G.PL.LIFE), ("PL_SEED", G.PL.SEED),
                         ("PL_EX2", G.PL.EX2), ("PL_EY2", G.PL.EY2), ("PL_OX", G.PL_OX),
                         ("PL_TOP", G.CY + G.PL_OY), ("PL_ROOMCNT", 160 + 3 * G.PL_ROOM),
@@ -59,9 +58,8 @@ def main():
                         ("F_HOVER_VY", F.HOVER_VY)):
         out.append("%s = %d" % (name, value))
     assert L.T == 32 and L.FOGROWS == 2 and L.MAPN == 512 and G.WD.C == 128 and G.CY >= 0
-    assert (G.RADAR_X, G.RADAR_Y) == (0, 0) and G.RADAR_W % 4 == 0    # world.asm
+    assert G.RADAR_X == 0 and G.RADAR_W % 4 == 0                       # world.asm
     assert (G.SIDE_DRAGSH, G.SIDE_STEP) == (4, 7)          # flight.asm has them in its code
-    assert G.FUEL_SH == 9 and F.FUEL_MAX >> G.FUEL_SH == G.FUEL_CELLS == 32           # flight.asm
     low.append(bytes_block("sintab", R.SIN))
     assert G.CY + G.PL_OY >= 0 and G.PL.JX == (0, 1, -1, 0)                        # plume.asm
 
@@ -119,7 +117,11 @@ def main():
     game = G.GM
     start = G.start()
     roof, land = ramps.index("roof") * 16 + 6, ramps.index("land") * 16 + 6
-    for name, value in (("HUD_TOP", game.HUD_TOP), ("GK_LIVES", game.LIVES), ("GK_BONUS", game.BONUS),
+    for name, value in (("HUD_TOP", game.HUD_TOP), ("HUD_H", game.HUD_H), ("FUEL_TOP", game.FUEL_TOP),
+                        ("GK_YELLOW", game.YELLOW), ("GK_DGREY", game.DGREY), ("GK_LABEL_BYTE", game.LABEL_BYTE),
+                        ("GK_BAR_BYTE", game.BAR_BYTE), ("GK_BAR_BYTES", game.BAR_BYTES),
+                        ("GK_BAR_TOP", game.BAR_ROWS[0]), ("GK_BAR_END", game.BAR_ROWS[1]),
+                        ("GK_HALF", game.HALF_HI), ("GK_QUARTER", game.QUARTER_HI), ("GK_LIVES", game.LIVES), ("GK_BONUS", game.BONUS),
                         ("GK_BONUS_TICKS", game.BONUS_TICKS), ("GK_WIN", game.WIN_TICKS), ("GK_TARGET0", start["target"]),
                         ("GK_RED", game.RED), ("GK_GREEN", game.GREEN), ("GK_WHITE", game.WHITE),
                         ("GK_SHIP_TOP", game.SHIP_TOP), ("SQUARE_W", game.SQUARE_W),
@@ -129,15 +131,16 @@ def main():
                         ("DIGIT_RED", roof), ("DIGIT_GREEN", land)):
         out.append("%s = %d" % (name, value))
     assert game.NONE == 255 and game.WIN_TICKS < 256 and len(G.PADS) == 9 and game.SCORE_DIGITS == 4
-    assert game.HUD_TOP + 12 == G.H and G.RADAR_D <= game.HUD_TOP and len(game.SHIP) == 8
+    assert game.HUD_TOP == 0 and game.FUEL_TOP + 12 == G.H and game.HUD_H + G.RADAR_D <= game.FUEL_TOP
+    assert len(game.SHIP) == 8 and game.BAR_BYTES == 128
     hud = [[], [], []]                                      # loaded behind the bar's rows: 96 bytes each
     hud[0].append(("font", [sum(bit << (7 - x) for x, bit in enumerate(game.glyph_row(d, row)))
                                     for d in range(len(game.FONT)) for row in range(5)]))
     colour = {".": 0, "w": game.WHITE, "g": game.GREY}
     hud[2].append(("shipimg", [colour[line[x]] | colour[line[x + 1]] << 4
                                for line in game.SHIP for x in range(0, 12, 2)]))
-    hud[0].append(("lifecol", [game.LIFE_BYTE + game.LIFE_STEP * i for i in range(3)]))
-    hud[0].append(("sqcol", [game.SQUARE_BYTE + game.SQUARE_STEP * i for i in range(9)]))
+    hud[1].append(("lifecol", [game.LIFE_BYTE + game.LIFE_STEP * i for i in range(3)]))
+    hud[1].append(("sqcol", [game.SQUARE_BYTE + game.SQUARE_STEP * i for i in range(9)]))
     spawns = [[(base + ((p[k] - G.PADS[0][k]) << 8)) & (G.POS_MASK >> 8) for p in G.PADS]
               for base, k in ((F.STARTX, 0), (F.STARTZ, 1))]
     for axis, values in zip("xz", spawns):
@@ -145,7 +148,14 @@ def main():
             hud[1].append(("spawn_%s%d" % (axis, byte), [v >> 8 * byte & 255 for v in values]))
     hud[1].append(("spawn_alt", [p[2] + F.GEAR for p in G.PADS]))
     rects = [game.digit_rects(n) for n in range(1, 10)]
-    hud[0].append(("rect_first", [sum(len(r) for r in rects[:n]) for n in range(10)]))
+    hud[1].append(("rect_first", [sum(len(r) for r in rects[:n]) for n in range(10)]))
+    snd = G.SD                                              # the sound (mega/sound.py)
+    hud.append([("tunes", snd.DATA)])
+    for name in snd.TUNES:
+        out.append("SK_%s = %d" % (name.upper(), snd.START[name]))
+    for name, value in (("HOVER", snd.ENGINE_HOVER), ("SIDE", snd.ENGINE_SIDE), ("WARN_HEIGHT", snd.WARN_HEIGHT),
+                        ("WARN_FH", snd.WARN_FH), ("FUEL_LOW", snd.FUEL_LOW_HI), ("FUEL_FH", snd.FUEL_FH)):
+        out.append("SK_%s = %d" % (name, value))
     lines = []
     for k, tables in enumerate(hud):
         at = 0

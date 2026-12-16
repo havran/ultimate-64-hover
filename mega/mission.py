@@ -6,19 +6,25 @@ that falls with the time since the last new pad. A crash costs one of three live
 back on the pad it last stood on; with no life left, and a while after the ninth pad, a new game
 starts.
 
-The bar under the landscape: the craft left (small ships), the sideways speed, the nine numbers
+The bar over the landscape: the craft left (small ships), the sideways speed, the nine numbers
 (red = not visited, green = visited, the target framed), the speed up or down and the score. A
-speed is green while the craft may land with it, red when that would break it. Each pad also has
-its number painted on it.
+speed is green while the craft may land with it, red when that would break it. Under the landscape
+is the fuel gauge: green, yellow under half a tank, red under a quarter. Each pad also has its
+number painted on it.
 """
 import lander_fly as F
-HUD_TOP = 132                   # the landscape is drawn above this row, the bar from it on
+HUD_TOP, HUD_H = 0, 12          # the bar's rows
+FUEL_TOP = 132                  # the fuel gauge's rows from here; the landscape is between the two
 LIVES = 3
 BONUS, BONUS_TICKS = 200, 8     # the bonus falls by one every so many ticks
 WIN_TICKS = 250                 # this long after the ninth pad a new game starts
 NONE = 255                      # no target
 
 RED, GREEN, WHITE, GREY, BLACK = 2, 5, 1, 15, 0
+YELLOW, DGREY = 7, 11
+# the gauge: "FUEL", then a byte of the bar for every 128 of fuel
+LABEL_BYTE, BAR_BYTE, BAR_BYTES, BAR_ROWS = 4, 22, F.FUEL_MAX >> 7, (3, 9)
+HALF_HI, QUARTER_HI = F.FUEL_MAX >> 9, F.FUEL_MAX >> 10   # fuel >> 8 under these: yellow, red
 # pixels are two to a byte, so everything in the bar stands on even columns: bytes of the picture
 LIFE_BYTE, LIFE_STEP = 1, 7
 HICON_BYTE, HSPEED_BYTE = 23, 31        # "<>" and three digits: the faster sideways speed / 8
@@ -27,7 +33,8 @@ VICON_BYTE, VSPEED_BYTE = 120, 125      # an arrow and three digits: the speed u
 SCORE_BYTE, SCORE_STEP, SCORE_DIGITS = 141, 4, 4
 # 3 x 5 digits, rows from the top, bit 2 the left column
 FONT = (0o75557, 0o26227, 0o71747, 0o71717, 0o55711, 0o74717, 0o74757, 0o71111, 0o75757, 0o75717,
-        0o12421, 0o42124, 0o27222, 0o22272)     # 10 ..: left, right, up, down
+        0o12421, 0o42124, 0o27222, 0o22272,     # 10 ..: left, right, up, down
+        0o74644, 0o55557, 0o74647, 0o44447)     # 14 ..: F U E L
 LEFT_GLYPH, RIGHT_GLYPH, UP_GLYPH, DOWN_GLYPH = 10, 11, 12, 13
 # a spare ship, 8 rows of 12 pixels: . black, w white, g grey
 SHIP = ("............",
@@ -60,8 +67,27 @@ def speeds(vx, vz, vy):
     return out
 
 
-def hud(img, visited, target, lives, score, vx=0, vz=0, vy=0):
-    """The bar into the picture: rows HUD_TOP .. HUD_TOP + 11."""
+def gauge(img, fuel):
+    """The fuel gauge into the picture's last rows."""
+    def byte(x, y, colour):
+        img[FUEL_TOP + y][2 * x:2 * x + 2] = [colour] * 2
+
+    n = fuel >> 7 or int(fuel > 0)              # a last drop still shows
+    high = fuel >> 8
+    colour = GREEN if high >= HALF_HI else YELLOW if high >= QUARTER_HI else RED
+    for i in range(BAR_BYTES):
+        for y in range(*BAR_ROWS):
+            byte(BAR_BYTE + i, y, colour if i < n else DGREY)
+    for i in range(4):
+        for row in range(5):
+            for x, on in enumerate(glyph_row(14 + i, row)):
+                byte(LABEL_BYTE + SCORE_STEP * i + x, 1 + 2 * row, WHITE if on else BLACK)
+                byte(LABEL_BYTE + SCORE_STEP * i + x, 2 + 2 * row, WHITE if on else BLACK)
+
+
+def hud(img, visited, target, lives, score, vx=0, vz=0, vy=0, fuel=F.FUEL_MAX):
+    """The bar and the gauge into the picture."""
+    gauge(img, fuel)
     def byte(x, y, colour):
         img[HUD_TOP + y][2 * x:2 * x + 2] = [colour] * 2
 
