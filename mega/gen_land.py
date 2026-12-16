@@ -71,7 +71,7 @@ def main():
     assert G.WD.TOP < 128 and G.WD.TOP + G.CAM_OVER < 256
 
     ramps = list(G.RAMPS)                           # land, sea, pad, craft, glass: 16 entries each
-    assert ramps == ["land", "sea", "pad", "craft", "glass"]
+    assert ramps == ["land", "sea", "pad", "craft", "glass", "roof"]
     pairs, pid = [], []                             # every colour pair once: its number goes into a span
     for ramp in ramps:
         for level in range(16):
@@ -116,6 +116,20 @@ def main():
     low.append(bytes_block("c_recip", [SH.recip(z) for z in range(-64, 64)]))
     out.append(bytes_block("c_dir", [255 if d is None else d for d in SH.DIRECTIONS]))
     out.append(bytes_block("noisetab", G.WD.NOISE))
+    objects = G.OBJ
+    kinds = [objects.SPEC[k] for k in (1, 2, 3, 4)]
+    for name, value in (("OBJ_EMPTY", objects.EMPTY), ("OBJ_PADCLEAR", objects.PAD_CLEAR), ("OBJ_ROWS", objects.ROWS), ("OBJ_FULL", objects.FULL_ROWS),
+                        ("PADN", G.WD.PADN),
+                        ("OBJ_BAND1", objects.BANDS[0]), ("OBJ_BAND2", objects.BANDS[1])):
+        out.append("%s = %d" % (name, value))
+    for name, values in (("obj_wall", [sp["wall"] for sp in kinds]), ("obj_roof", [sp["roof"] for sp in kinds]),
+                         ("obj_shift", [sp["shift"] for sp in kinds]), ("obj_marg", [32 >> sp["shift"] for sp in kinds]),
+                         ("obj_height", [sp["wall"] + sp["roof"] for sp in kinds]),
+                         ("obj_col", [ramps.index(ramp) * 16 + level for sp in kinds
+                                      for ramp, level in (sp["walls"] or (("land", 0),) * 3) + sp["roofs"]]),
+                         ("obj_kinds", [k for band in objects.KINDS for k in band])):
+        out.append(bytes_block(name, values))
+    assert G.WD.TOP + max(sp["wall"] + sp["roof"] for sp in kinds) + F.GEAR < 256
     cells = [G.WD.pad_cell(p) for p in G.PADS]
     for name, values in (("pad_xl", [p[0] & 255 for p in G.PADS]), ("pad_xh", [p[0] >> 8 for p in G.PADS]),
                          ("pad_zl", [p[1] & 255 for p in G.PADS]), ("pad_zh", [p[1] >> 8 for p in G.PADS]),

@@ -180,12 +180,28 @@ def check_state(machine, state, what):
         assert got == want[name], "%s: %s is %d, want %d" % (what, name, got, want[name])
 
 
+def near_object(rnd):
+    """A state with the craft over or beside an object, about as high as it."""
+    while True:
+        x, z = rnd.randrange(G.WD.N), rnd.randrange(G.WD.N)
+        kind = G.OBJ.at(x, z, G.L.HMAP[z][x])
+        if kind:
+            break
+    posx, posz = rnd.randrange(32), rnd.randrange(32)
+    camx, camz = (x * 32 + posx) * 8, (z * 32 + posz - G.F.SHIPREL) * 8
+    tall = G.OBJ.SPEC[kind]["wall"] + G.OBJ.SPEC[kind]["roof"]
+    alt = G.L.HMAP[z][x] + G.F.GEAR + rnd.randrange(-4, tall * 2)
+    return {"x": camx << 8 & G.POS_MASK, "z": camz << 8 & G.POS_MASK, "alt": max(0, alt) * 256, "mode": G.F.FLYING}
+
+
 def pose(rnd, n):
     """A random moment of a flight; every third one low over the pad, slow enough to land or not."""
     F = G.F
     state = G.start()
     state["x"], state["z"] = rnd.randrange(G.POS_MASK + 1), rnd.randrange(G.POS_MASK + 1)
     state["pad"] = rnd.randrange(len(G.PADS))
+    if n % 5 == 3:                              # beside and into an object
+        state.update(near_object(rnd))
     if n % 5 == 1:                              # about an island: land, coast and sea
         cx, cz, r = rnd.choice(G.WD.ISLANDS)[:3]
         state["x"] = int((cx + rnd.uniform(-1.2, 1.2) * r) * G.WD.K * 65536) & G.POS_MASK

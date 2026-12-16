@@ -378,6 +378,7 @@ snext   txa
         .include "flight.asm"
         .include "world.asm"
         .include "plume.asm"
+        .include "objects.asm"
         .include "../craft_math.asm"
 
 ; ------------------------------------------------------------ a picture

@@ -22,7 +22,9 @@ import lander as L  # noqa: E402
 import lander_fly as F  # noqa: E402
 import lander_plume as PL  # noqa: E402
 import lander_ship as SH  # noqa: E402
+import objects as OBJ
 import world as WD  # noqa: E402
+import objects as OBJ  # noqa: E402
 
 # the world is world.py's, not lander.py's 64 x 64: the modules that look things up read it through L
 PADS = WD.PADS
@@ -53,10 +55,20 @@ F.LAND_VH = 150
 CAM_OVER = 90               # the camera stays this much over the ground under the craft
 
 
+def floor_height(s):
+    """The ground under the craft, lifted by the object it is over: flying into one is a crash."""
+    x, z, fx, fz = F.craft_cell(s)
+    return F.ground_height(s) + OBJ.height_at(OBJ.at(x, z, L.HMAP[z][x]), fx, fz)
+
+
+F.floor_height = floor_height
+
+
 def view(s):
-    """(camera height, how far the craft is below the camera): over high hills the camera rises."""
+    """(camera height, how far the craft is below the camera): over high hills the camera rises
+    (over the ground, not over the objects)."""
     alt = s["alt"] >> 8
-    camh = max(F.CAMFLOOR, alt + SH.BELOW, F.floor_height(s) + CAM_OVER)
+    camh = max(F.CAMFLOOR, alt + SH.BELOW, F.ground_height(s) + CAM_OVER)
     return camh, camh - alt
 
 
@@ -75,6 +87,7 @@ RAMPS = {
     "pad": (11, 12, 15, 1),             # greys
     "craft": (11, 12, 15, 1),
     "glass": (6, 14, 3),
+    "roof": (9, 2, 10, 7),
 }
 CLASS = {L.LAND: "land", L.SEA: "sea", L.PAD: "pad"}
 SEA_UP = 4                          # the sea's levels this much up its ramp: blue, not black
@@ -195,6 +208,12 @@ def polygons(camx, camz, camh, yaw, tilt, below, plume=PL.EMPTY):
                 if tile >> 4 == L.SEA:
                     level += SEA_UP - WAVE * ((tx + c + tz + k) & 1)    # (the parity of x ^ z)
                 yield [(sx[i], sy[i]) for i in part], CLASS[tile >> 4], L.fogged(level, q)
+            x, z = (tx - L.TILESX // 2 + c) & L.MASK, (tz + k) & L.MASK
+            kind = OBJ.at(x, z, L.HMAP[z][x])
+            if kind and k < OBJ.ROWS:                       # on its tile: the nearer ones cover it
+                rf, rb = (L.RECIPZ[L.ZNEAR + j * L.T - fz] for j in (k, k + 1))
+                for pts, ramp, level in OBJ.faces(kind, [(sx[i], sy[i]) for i in ids], rf, rb, k >= OBJ.FULL_ROWS):
+                    yield pts, ramp, L.fogged(level, q)
         if k == row:
             for tri in ((0, 1, 2), (0, 2, 3)):
                 yield [shade[i] for i in tri], "craft", 0

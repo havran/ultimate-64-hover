@@ -296,6 +296,8 @@ fly_contact
         clc
         adc #F_GEAR
         sta f_floor
+        sta f_gfloor            ; the ground alone, for the camera
+        jsr obj_floor           ; an object under the craft lifts the floor
         lda f_mode
         cmp #CRASHED
         bne +
@@ -383,7 +385,7 @@ fview   lda f_alt + 1
         bcs +
         lda #F_CAMFLOOR
 +       sta c_camh
-        lda f_floor             ; and F_CAMOVER over the ground under it
+        lda f_gfloor            ; and F_CAMOVER over the ground under it
         clc
         adc #F_CAMOVER - F_GEAR
         cmp c_camh
@@ -462,5 +464,6 @@ f_pad   .byte 0                 ; the pad last stood on
 f_mode  .byte 0
 f_timer .byte 0
 f_floor .byte 0
+f_gfloor .byte 0
 f_fuel  .word 0
 f_below .byte 0

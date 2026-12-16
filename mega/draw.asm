@@ -24,6 +24,8 @@ prow    ldx zk                  ; r = 1/z of this row
         sta rz + 2
 rz      lda recipz,x            ; (page patched)
         sta recip
+        ldx krow
+        sta rowr,x
         sta cm1 + 1             ; patch the row's multiply
         sta cm3 + 1
         eor #$ff
@@ -309,7 +311,8 @@ tsplit  lda fl
         sta face_index + 2
         sta face_index + 3
         jsr tri_face
-tnext   inc tcol
+tnext   jsr obj_tile            ; what stands on it
+        inc tcol
         lda tcol
         cmp #TILESX
         beq +
