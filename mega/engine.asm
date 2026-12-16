@@ -23,7 +23,7 @@ vic_init
         sta $fffe
         lda #>irq
         sta $ffff
-        lda #TOPLINE - 7
+        lda #TOPLINE - 7 - FUELK
         sta $d012
         lda #1
         sta $d01a
@@ -334,6 +334,13 @@ top     dex
         .fi
         .endm
 
+        .weak
+FUELH   = 0                     ; no fuel bar above the picture (land.asm has one)
+FUELK   = 0
+FBAR    = 0
+FBARN   = 0
+        .endweak
+
 longdelay .macro
         #delay (\1) / 3         ; (the argument is pasted as text)
         #delay (\1) / 3
@@ -372,7 +379,7 @@ irq     pha
         jsr setrow
 
         ; lock to the raster to the cycle (hires.asm)
-        ldy #TOPLINE - 5
+        ldy #TOPLINE - 5 - FUELK
 -       lda $d011
         bmi -
         cpy $d012
@@ -396,7 +403,33 @@ irq     pha
         cpy $d012
         beq +
         nop
-+       #longdelay LINECYC + X0WAIT
++
+.if FUELH
+; the fuel bar: FUELH lines, FUELK lines above the picture. FBAR's FBARN cells of 4 pixels, the last
+; one black. Every line takes LINECYC, and the whole bar FUELK lines: the picture stays where it was
+        #longdelay LINECYC + X0WAIT - 2
+        ldy #FUELH              ; 2
+fbline   ldx #0                  ; 2
+fbseg    lda FBAR,x              ; 4
+        sta $d020               ; 4
+        .fill 7, $ea            ; 14
+        bit $00                 ; 3
+        inx                     ; 2
+        cpx #FBARN              ; 2
+        bne fbseg                ; 3 (2 at the end): 32 cycles a cell
+        .cerror (>fbseg) != (>*), "the fuel bar's cells cross a page"
+        #longdelay LINECYC - (32 * FBARN + 1) - 5
+        dey                     ; 2
+        bne fbline               ; 3
+        .cerror (>fbline) != (>*), "the fuel bar's lines cross a page"
+        ldy #FUELK - FUELH      ; 2
+fbgap    #longdelay LINECYC - 5
+        dey                     ; 2
+        bne fbgap                ; 3
+        .cerror (>fbgap) != (>*), "the gap under the fuel bar crosses a page"
+.else
+        #longdelay LINECYC + X0WAIT
+.fi
         jmp (kvec)
 
         .align 256

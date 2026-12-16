@@ -1,10 +1,10 @@
 ; Flying the craft in land.asm: thrust, gravity, drag, the ground, landing on the pad, crashing and
-; fuel. The physics is the lander's (../fly.asm) without the objects, shots, exhaust and score.
+; fuel. The physics is the lander's (../fly.asm) without the objects, shots and score.
 ; Spec: tick() in mega/ref_land.py (which uses ref/lander_fly.py).
 ;
 ;   fly_start   once, and after a crash
 ;   step        one video frame: the joystick, the craft's motion, the ground, the camera
-;   fuel_line   the fuel left, a line at the top left, into the picture
+;   fuel_bar    the fuel left into FBAR, which the display interrupt shows above the picture
 
 ; position (24 bits: fraction \2, \3) += 7 * velocity \1
 fmove   .macro
@@ -72,7 +72,8 @@ fly_start
         sta f_fuel + 1
         lda #LANDED
         sta f_mode
-        rts
+        jsr plume_clear
+        jmp fuel_bar
 
 step    lda #$ff                ; port A all high: the joystick pulls lines low
         sta $dc00
@@ -81,6 +82,10 @@ step    lda #$ff                ; port A all high: the joystick pulls lines low
         eor #$ff
         and #$1f
         sta joyval              ; bit 0 up, 1 down, 2 left, 3 right, 4 fire
+        lda #0                  ; no exhaust unless the engine works
+        sta f_emit
+        sta f_vyb
+        sta f_exv
         lda f_mode
         cmp #CRASHED
         bne falive
@@ -106,6 +111,25 @@ fpower  lda f_mode              ; sideways thrust: always in the air, on the gro
         jmp fnothrust
 fsidethrust
         jsr craft_matrix        ; column 1 is the craft's "down"
+        lda m_x1                ; the exhaust goes the other way than the push: x1 >> 4 ...
+        cmp #$80
+        ror a
+        cmp #$80
+        ror a
+        cmp #$80
+        ror a
+        cmp #$80
+        ror a
+        sta f_exv
+        lda m_z1                ; ... and forward is towards the camera, down the screen: -z1 >> 5
+        eor #$ff
+        clc
+        adc #1
+        .for k = 0, k < 5, k += 1
+        cmp #$80
+        ror a
+        .next
+        sta f_vyb
         lda m_x1
         jsr fside
         ldx #f_vx - f_vel
@@ -117,12 +141,20 @@ fsidethrust
         lda joyval              ; the stick pushes: fuel
         and #15
         beq fnostick
+        lda #F_EMIT_SIDE
+        sta f_emit
         lda #F_SIDEBURN
         jsr fuel_sub
 fnostick
         lda joyval              ; fire: up
         and #16
         beq fnothrust
+        lda #F_EMIT_HOVER
+        sta f_emit
+        lda f_vyb
+        clc
+        adc #F_HOVER_VY
+        sta f_vyb
         lda #F_UP
         ldx #f_vy - f_vel
         jsr fadd
@@ -177,9 +209,11 @@ fdrag   lda f_vel,x
         sta f_alt
         sta f_vy
         sta f_vy + 1
-ftail   lda #$34                ; the height map is under the I/O
+ftail   jsr cam_cells
+        jsr world_sync          ; the windows of the world follow
+        lda #$34                ; the height window and the exhaust are under the I/O
         sta $01
-        jsr cam_cells
+        jsr plume_step
         jsr fly_contact
         lda #$35
         sta $01
@@ -283,18 +317,18 @@ ftouch  lda f_mode
         lda c_tilt              ; ... upright ...
         cmp #F_LANDTILT + 1
         bcs fcrash
-        lda c_giz               ; ... and over the pad
+        lda c_giz               ; ... and over a pad
         sec
-        sbc #1 + PADZ
+        sbc #1
         and #MAPMASK
-        cmp #PADN
-        bcs fcrash
-        lda c_gix
-        sec
-        sbc #PADX
-        and #MAPMASK
-        cmp #PADN
-        bcs fcrash
+        tax
+        lda maprowlo,x
+        sta c_gptr
+        lda #>PWIN
+        sta c_gptr + 1
+        ldy c_gix
+        lda (c_gptr),y
+        bpl fcrash
         lda #LANDED
         sta f_mode
         bne fsit
@@ -374,36 +408,25 @@ fslow   lda f_vel,x
         cpy #<(2 * F_LANDVH + 1)
 +       rts
 
-; a line FUEL_H rows high, fuel >> FUEL_SH pixels long
-fuel_line
-        lda f_fuel
-        asl a
+; FBAR: a yellow cell for every 512 of fuel (a last drop still shows one), the rest black
+fuel_bar
         lda f_fuel + 1
-        rol a                   ; >> 7
+        lsr a                   ; fuel >> 9
         bne +
-        rts
-+       clc
-        adc #FUEL_X
-        sta vxl + 1
-        sta vxl + 2
-        lda #FUEL_X
-        sta vxl
-        sta vxl + 3
-        lda #FUEL_Y
-        sta vyl
-        sta vyl + 1
-        lda #FUEL_Y + FUEL_H
-        sta vyl + 2
-        sta vyl + 3
-        lda #0
-        ldx #3
--       sta vxh,x
-        sta vyh,x
+        lda f_fuel
+        ora f_fuel + 1
+        beq +
+        lda #1
++       sta c_tmp
+        ldx #FBARN - 1          ; (the last cell is past a full tank: it ends the bar)
+-       lda #0
+        cpx c_tmp
+        bcs +
+        lda #F_FUELCOL
++       sta FBAR,x
         dex
         bpl -
-        lda pidtab + FUEL_LEVEL ; the land ramp is the table's first
-        sta tpat
-        jmp tri_draw
+        rts
 
 f_vel                           ; vx, vz, vy: 16 bit signed each
 f_vx    .word 0

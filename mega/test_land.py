@@ -23,11 +23,13 @@ sys.path.insert(0, HERE)
 import run_test as T  # noqa: E402
 import gen_land  # noqa: E402
 import ref_land as G  # noqa: E402
-import test_wide as TW  # noqa: E402
 
 L, SH = G.L, G.SH
-LINE, IRQLINE = 3969, 52
-FREE = TW.FREE
+LINE, TOPLINE = 3969, 59
+IRQLINE = TOPLINE - 7 - G.FUEL_ABOVE
+# what one display (the fuel bar's lines and the picture's) leaves of a PAL frame
+FREE = LINE * (312 - (TOPLINE + G.H + 1 - IRQLINE))
+FIRST_PIXEL = (59, 1062)            # raster line and cycle of the picture's first write
 UP, DOWN, LEFT, RIGHT, FIRE = 1, 2, 4, 8, 16
 
 
@@ -55,6 +57,8 @@ class Banked(list):
     def __init__(self):
         super().__init__([0] * 0x10000)
         self.io = [0] * 0x1000
+        self.reu = bytearray(0x20000)       # 128 KB are used
+        self.moved = 0                      # bytes the DMA has carried
         list.__setitem__(self, 1, 0x37)
 
     def _io(self, a):
@@ -67,8 +71,26 @@ class Banked(list):
     def __setitem__(self, a, v):
         if self._io(a):
             self.io[a - 0xD000] = v
+            if a == 0xDF01 and v & 0x80:
+                self._dma(v)
         else:
             list.__setitem__(self, a, v)
+
+    def _dma(self, command):
+        """The REU: C64 -> REU or back, started at once (the only way world.asm uses it)."""
+        assert command & 0x10 and command & 3 in (0, 1), "a DMA command the harness does not know: %02x" % command
+        r = self.io[0xF02:0xF09]
+        c64, at, n = r[0] | r[1] << 8, r[2] | r[3] << 8 | r[4] << 16, r[5] | r[6] << 8
+        assert n and at + n <= len(self.reu), (at, n)
+        for i in range(n):
+            if command & 1:
+                self[c64 + i] = self.reu[at + i]
+            else:
+                self.reu[at + i] = self[c64 + i]
+        self.moved += n
+        # without autoload the registers stay behind the end, the length at 1
+        c64, at = c64 + n, at + n
+        self.io[0xF02:0xF09] = [c64 & 255, c64 >> 8 & 255, at & 255, at >> 8 & 255, at >> 16, 1, 0]
 
 
 def machine_of(prg, labels):
@@ -86,7 +108,7 @@ def machine_of(prg, labels):
 
 def build():
     machine = machine_of(*assemble("land_test", TEST=1))
-    machine.run_to(machine.labels["main_loop"])
+    machine.run_to(machine.labels["main_loop"], 100_000_000)      # the world into the REU takes a while
     return machine
 
 
@@ -122,13 +144,33 @@ def fields(state):
 
 
 def put(machine, state):
+    put_plume(machine, state)
     want = fields(state)
     for name, size in FIELDS:
         for k in range(size):
             machine.mem[machine.labels[name] + k] = want[name] >> 8 * k & 255
 
 
+def put_plume(machine, state):
+    """The particles (under the I/O) and their random number."""
+    mem, labels = machine.mem, machine.labels
+    for i, p in enumerate(state["plume"]):
+        for name, v in zip(("pl_x", "pl_y", "pl_vx", "pl_vy", "pl_age"), p):
+            list.__setitem__(mem, labels[name] + i, v & 255)
+    mem[labels["pl_rng"]] = state["rng"]
+
+
+def check_plume(machine, state, what):
+    mem, labels = machine.mem, machine.labels
+    for i, p in enumerate(state["plume"]):
+        got = [list.__getitem__(mem, labels[name] + i) for name in ("pl_x", "pl_y", "pl_vx", "pl_vy", "pl_age")]
+        assert got[4] == p[4] and (not p[4] or got == [v & 255 for v in p]), \
+            "%s: particle %d is %s, not %s" % (what, i, got, p)
+    assert mem[labels["pl_rng"]] == state["rng"], "%s: the random number" % what
+
+
 def check_state(machine, state, what):
+    check_plume(machine, state, what)
     want = fields(state)
     for name, size in FIELDS:
         got = sum(machine.mem[machine.labels[name] + k] << 8 * k for k in range(size))
@@ -157,10 +199,31 @@ def pose(rnd, n):
         state["vx"], state["vz"] = rnd.randrange(-300, 301), rnd.randrange(-300, 301)
         state["vy"] = rnd.randrange(-260, 0)
         state["tilt"] = rnd.choice((0, 0, 2, 4, 6, 8))
+    state["rng"] = rnd.randrange(1, 256)
+    state["plume"] = tuple((rnd.randrange(48), rnd.randrange(84), rnd.randrange(-5, 6), rnd.randrange(-2, 9),
+                            rnd.randrange(1, G.PL.LIFE + 1)) if rnd.random() < 0.6 else G.PL.DEAD
+                           for _ in range(G.PL.NP))
     if state["mode"] == F.CRASHED:              # (a wreck does not move: only the crash sets this mode)
         state["vx"] = state["vz"] = state["vy"] = 0
     return state
 
+
+def check_bar(machine, state, what):
+    cells = [machine.mem[machine.labels["FBAR"] + i] for i in range(G.FUEL_CELLS + 1)]
+    assert cells == G.fuel_cells(state["fuel"]) + [0], "%s: fuel bar %s for fuel %d" % (what, cells, state["fuel"])
+
+
+def check_windows(machine, what):
+    """The window of the world (world.asm) against the world itself, every byte of it."""
+    mem, labels = machine.mem, machine.labels
+    ram = lambda a: list.__getitem__(mem, a)        # under the I/O, whatever $01 shows
+    wx, wz = mem[labels["wx"]], mem[labels["wz"]]
+    for z in range(wz, wz + 16):
+        for x in range(wx, wx + 16):
+            at = (z & 15) * 16 + (x & 15)
+            pad = 0x80 * G.WD.is_pad(G.PADS, x & G.L.MASK, z & G.L.MASK)
+            assert (ram(0xD000 + at), ram(0xD100 + at)) == (G.HEIGHTS[z & G.L.MASK][x & G.L.MASK], pad), \
+                "%s: height window wrong at tile (%d, %d)" % (what, x, z)
 
 def poses(count):
     machine = build()
@@ -175,6 +238,8 @@ def poses(count):
         put(machine, state)
         machine.run_to(labels["frame_done"])
         check_state(machine, want, "pose %d %s joy %d" % (n, state, joy))
+        check_windows(machine, "pose %d" % n)
+        check_bar(machine, want, "pose %d" % n)
         compare(buffer(machine), expected(want), "pose %d %s" % (n, want))
         seen[MODES[want["mode"]]] = seen.get(MODES[want["mode"]], 0) + 1
     print("poses: %d pictures and states exact (%s)" % (count, ", ".join("%s %d" % kv for kv in sorted(seen.items()))))
@@ -186,6 +251,9 @@ def script(kind, n, state, rnd, held):
         if n < 14:
             return FIRE
         return FIRE if state["vy"] < -110 else 0
+    if kind == "tour":                          # stay up and fly far: the windows stream, the world wraps
+        way = (UP | RIGHT, UP | RIGHT, LEFT, DOWN | LEFT, UP, DOWN | RIGHT)[n // 60 % 6]
+        return way | (FIRE if state["alt"] < 210 * 256 and state["vy"] < 100 else 0)
     if kind == "crash":                         # up and let go
         return FIRE if n % 90 < 30 else 0
     if n % 12 == 0:
@@ -200,7 +268,11 @@ def flight(pictures, seed, kind="random"):
     labels = machine.labels
     rnd = random.Random(seed)
     state, joy = G.start(), 0
+    if kind == "tour":                          # begin high up, just short of the world's seam
+        state = dict(state, mode=G.F.FLYING, x=122 << 16, z=120 << 16, alt=200 * 256)
+        put(machine, state)
     one, two, records = [], [], 0
+    tiles = [set(), set()]
     events = {"took off": 0, "landed": 0, "crashed": 0}
     for n in range(pictures):
         joy = script(kind, n, state, rnd, joy)
@@ -211,6 +283,10 @@ def flight(pictures, seed, kind="random"):
         two.append(machine.run_to(labels["frame_done"]))
         stats = dict(polygons=0, rows=0, bytes=0, records=0)
         check_state(machine, state, "flight %s %d picture %d" % (kind, seed, n))
+        check_windows(machine, "flight %s %d picture %d" % (kind, seed, n))
+        check_bar(machine, state, "flight %s %d picture %d" % (kind, seed, n))
+        for i, k in enumerate("xz"):
+            tiles[i].add(state[k] >> 16 & G.L.MASK)
         compare(buffer(machine), expected(state, stats), "flight %s %d picture %d %s" % (kind, seed, n, state))
         records = max(records, stats["records"])
         if state["mode"] != before:
@@ -221,6 +297,7 @@ def flight(pictures, seed, kind="random"):
     for name, v in (("phase 1 (world, edges, lists)", one), ("phase 2 (clear and fill)", two)):
         print("    %-30s min %d avg %d max %d" % (name, min(v), sum(v) // len(v), max(v)))
     print("    free between two displays about %d" % FREE)
+    print("    tile columns seen %d, rows %d (of %d)" % (len(tiles[0]), len(tiles[1]), G.L.MAPN))
     assert records <= 32 and max(two) < FREE
     return events
 
@@ -230,11 +307,15 @@ def whole_program(pictures, phase, joy):
     prg, labels = assemble("land")
     machine = machine_of(prg, labels)
     mem, mpu = machine.mem, machine.mpu
+    machine.run_to(labels["booted"], 100_000_000)        # the start-up (the world into the REU)
+    mpu.processorCycles = 0
     want = {bytes(v for row in [[0] * G.W for _ in range(G.H)] for v in row): -1}
     state = G.start()
+    bars = [G.fuel_cells(state["fuel"]) + [0]]
     for n in range(pictures):
         state = G.advance(state, joy)
         want[bytes(v for row in G.picture(state) for v in row)] = n
+        bars.append(G.fuel_cells(state["fuel"]) + [0])
     flag, inside, writes, shown, last = False, False, [], [], phase
     drawing, longest, cut, held = None, 0, 0, False
     videoframes = 2 * pictures
@@ -253,7 +334,7 @@ def whole_program(pictures, phase, joy):
             mpu.p |= 4
             mpu.pc = mem[0xFFFE] | mem[0xFFFF] << 8
             mpu.processorCycles += 7
-            inside, writes = True, []
+            inside, writes, stamps = True, [], []
             cut += drawing is not None
         pc = mpu.pc
         if not inside:
@@ -275,10 +356,19 @@ def whole_program(pictures, phase, joy):
             flag = False
         if inside and op in (0x8D, 0x8E) and (mem[pc + 1] | mem[pc + 2] << 8) == 0xD020:
             writes.append((mpu.a if op == 0x8D else mpu.x) & 15)
+            stamps.append(((mpu.processorCycles // LINE + phase) % 312, mpu.processorCycles % LINE))
         mpu.step()
         if inside and op == 0x40:
             inside = False
-            got = bytes(v for i, v in enumerate(writes[1:-1]) if i % (G.W + 1) != G.W)
+            # black, the fuel bar, the picture, black
+            n = G.FUEL_CELLS + 1
+            picture = 1 + G.FUEL_ROWS * n
+            for row in range(G.FUEL_ROWS):
+                at = 1 + row * n
+                assert writes[at:at + n] in bars, "video frame %d: fuel bar %s" % (len(shown), writes[at:at + n])
+                assert stamps[at] == (TOPLINE - G.FUEL_ABOVE + row, stamps[1][1]), (row, stamps[at], stamps[1])
+            assert stamps[picture] == FIRST_PIXEL, "the picture has moved to %s" % (stamps[picture],)
+            got = bytes(v for i, v in enumerate(writes[picture:-1]) if i % (G.W + 1) != G.W)
             assert got in want, "video frame %d shows no complete picture of the flight" % len(shown)
             shown.append(want[got])
     empty = shown.count(-1)
@@ -297,6 +387,7 @@ def main():
               flight(24 if quick else 200, 1)]
     if not quick:
         events.append(flight(200, 2))
+    flight(48 if quick else 300, 3, "tour")
     for key in ("took off", "landed", "crashed"):
         assert any(e[key] for e in events) or quick, "no flight %s" % key
     whole_program(5 if quick else 12, 0, FIRE | UP)

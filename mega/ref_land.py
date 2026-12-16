@@ -4,8 +4,9 @@ The world and the drawing order are ref/lander.py's (view "d": 12 x 12 tiles, CY
 screen offset in hires pixels: twice as many, rounded once. The craft is ref/lander_ship.py's model,
 drawn as polygons into the same picture (no sprites): after the tile row that holds the nearest
 point of its shadow, so nearer land covers it. It flies as ref/lander_fly.py's (thrust, gravity,
-drag, landing on the pad, crashing, fuel), without the objects, shots, exhaust and score. A line at
-the top left shows the fuel.
+drag, landing on the pad, crashing, fuel), without the objects, shots and score. The fuel is a bar
+above the picture (fuel_cells), not in it; a radar at the picture's top left shows the land around the craft (world.py has the
+world: 128 x 128 with several pads).
 
     python mega\\ref_land.py            writes mega/ref_land.png (a few frames) and prints the load
 """
@@ -18,8 +19,16 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "ref"))
 import lander as L  # noqa: E402
 import lander_fly as F  # noqa: E402
+import lander_plume as PL  # noqa: E402
 import lander_ship as SH  # noqa: E402
+import world as WD  # noqa: E402
 
+# the world is world.py's, not lander.py's 64 x 64: the modules that look things up read it through L
+HEIGHTS, PADS = WD.build((L.PADX, L.PADZ))
+L.MAPN, L.MASK, L.HMAP, L.PADH = WD.N, WD.MASK, HEIGHTS, PADS[0][2]
+L._pad_tile = lambda x, z: WD.is_pad(PADS, x, z)
+L.TMAP = [[(lambda c, lv: c << 4 | lv)(*L.tile_level(x, z)) for x in range(WD.N)] for z in range(WD.N)]
+F.STARTALT = (L.PADH + F.GEAR) * 256
 F.OB.ENABLED = False                # no objects in this landscape: nothing to fly into but the ground
 # Sideways the craft flies as briskly as the joystick camera before it (lander.py): the velocities
 # lose 1/16 of themselves a frame (they settle in a third of a second) and move the craft seven times
@@ -46,8 +55,21 @@ SEA_UP = 4                          # the sea's levels this much up its ramp: bl
 BLACK = 0
 GLASS_LEVEL = 6                     # windows and nozzles
 TICKS = 2                           # video frames (ticks of the world) a picture
-FUEL_Y, FUEL_X, FUEL_H, FUEL_SH = 3, 4, 3, 7        # the fuel line: top row, left, rows, fuel >> SH pixels
-FUEL_LEVEL = 12                     # yellow (the land's ramp)
+# the fuel bar: FUEL_CELLS cells of 4 pixels, each FUEL_SH bits of fuel, on FUEL_ROWS raster lines
+# that start FUEL_ABOVE lines above the picture, at its left edge
+FUEL_CELLS, FUEL_SH, FUEL_ROWS, FUEL_ABOVE, FUEL_COLOUR = 32, 9, 4, 10, 7
+# the radar: RADAR_W x RADAR_D tiles, a pixel a tile, the far rows on top; the craft stays in row
+# RADAR_J and column RADAR_W / 2
+RADAR_W, RADAR_D, RADAR_J = 40, 40, 20
+RADAR_X, RADAR_Y = 0, 0
+RADAR_PAD, RADAR_SEA, RADAR_LOW, RADAR_MID, RADAR_HIGH = 1, 6, 13, 5, 9
+RADAR_MID_FROM, RADAR_HIGH_FROM = 20, 45        # heights of a tile's near left corner
+RADAR_MARK = 10                                 # light red: the craft
+# the exhaust: ref/lander_plume.py's particles, each 2 x 1 pixels, from the craft's centre
+PL_OX, PL_OY = CX - PL.EX2, PL.DY - SH.CVY      # where the particles' (0, 0) is, from (0, centre row)
+PL_ROOM = 26                # a row with this many spans takes no particle: the craft's still have to fit
+PL_WHITE, PL_YELLOW, PL_DARK = ("craft", 12), ("land", 12), ("craft", 3)
+SPANS = 32                  # a row's list
 
 
 def pair(ramp, level):
@@ -114,7 +136,17 @@ def craft(cols, below):
     return faces
 
 
-def polygons(camx, camz, camh, yaw, tilt, below):
+def particles(plume, below):
+    """The live particles as quads; the fourth value marks them for the row's limit."""
+    cy = CY + (below * SH.R0 >> 7)              # the craft's centre (craft() gives the same)
+    for px, py, _, _, age in plume:
+        if age:
+            x, y = PL_OX + px, cy + PL_OY + (py >> 1)
+            colour = PL_WHITE if age < 4 else PL_YELLOW if age < 8 else PL_DARK
+            yield ([(x, y), (x + 2, y), (x + 2, y + 1), (x, y + 1)],) + colour + (True,)
+
+
+def polygons(camx, camz, camh, yaw, tilt, below, plume=PL.EMPTY):
     """Everything of a picture in drawing order: (points, ramp, level)."""
     sx, sy = corners(camx, camz, camh)
     cols = SH.matrix(yaw, tilt)
@@ -137,29 +169,36 @@ def polygons(camx, camz, camh, yaw, tilt, below):
         if k == row:
             for tri in ((0, 1, 2), (0, 2, 3)):
                 yield [shade[i] for i in tri], "craft", 0
+            yield from particles(plume, below)
             yield from craft(cols, below)
 
 
 def start():
     """Standing on the pad with a full tank."""
     return {"x": F.STARTX << 8, "z": F.STARTZ << 8, "alt": F.STARTALT, "vx": 0, "vz": 0, "vy": 0,
-            "yaw": 0, "tilt": 0, "mode": F.LANDED, "timer": 0, "fuel": F.FUEL_MAX, "score": 0, "armed": 0}
+            "yaw": 0, "tilt": 0, "mode": F.LANDED, "timer": 0, "fuel": F.FUEL_MAX, "score": 0, "armed": 0,
+            "plume": PL.EMPTY, "rng": PL.SEED}
 
 
 def engine(s, joy):
-    """One frame of the velocities and the position (lander_fly._engine with the sideways tuning)."""
+    """One frame of the velocities and the position (lander_fly._engine with the sideways tuning)
+    -> (particles to throw out, their speed down, their speed sideways)."""
     x1, _, z1 = SH.matrix(s["yaw"], s["tilt"])[1]       # the craft's "down"
     fire = joy & L.JOY_FIRE
+    emit = vyb = exv = 0
     if s["fuel"] > 0:                           # an empty tank: no thrust at all
         burn = 0
         if fire or s["mode"] == F.FLYING:       # standing on the ground, tilting does not slide
             s["vx"] += (-x1 * F.THRUST_SIDE) >> 6
             s["vz"] += (-z1 * F.THRUST_SIDE) >> 6
+            exv = x1 >> 4                       # the exhaust goes the other way than the push
+            vyb = (-z1) >> 5                    # forward: towards the camera, which is down the screen
             if joy & 15:
-                burn = F.SIDE_BURN
+                burn, emit = F.SIDE_BURN, F.EMIT_SIDE
         if fire:
             s["vy"] += F.THRUST_UP
             burn += F.FUEL_BURN
+            emit, vyb = F.EMIT_HOVER, vyb + F.HOVER_VY
         s["fuel"] = max(0, s["fuel"] - burn)
     s["vy"] -= F.GRAVITY
     for k, sh in (("vx", SIDE_DRAGSH), ("vz", SIDE_DRAGSH), ("vy", F.DRAGSH)):
@@ -171,20 +210,24 @@ def engine(s, joy):
     if s["alt"] >= F.ALT_MAX * 256:
         s["alt"], s["vy"] = F.ALT_MAX * 256, 0
     assert s["alt"] >= 0
+    return emit, vyb, exv
 
 
 def tick(state, joy):
-    """One video frame of flying (ref/lander_fly.py fly_step without shots and exhaust)."""
+    """One video frame of flying (ref/lander_fly.py fly_step without shots)."""
     s = dict(state)
+    exhaust, fresh = (0, 0, 0), False
     if s["mode"] == F.CRASHED:
         s["timer"] -= 1
         if s["timer"] == 0:
-            s = start()                         # try again from the pad, with a full tank
+            s, fresh = start(), True            # try again from the pad, with a full tank
         else:
             s["yaw"] = (s["yaw"] + 16) & 255    # tumble
     else:
         F._steer(s, joy)
-        engine(s, joy)
+        exhaust = engine(s, joy)
+    if not fresh:
+        s["plume"], s["rng"] = PL.step(s["plume"], s["rng"], *exhaust)
     F._contact(s)
     return s
 
@@ -199,8 +242,8 @@ def advance(state, joy):
 def picture(state, stats=None):
     """The picture of a state."""
     camh, below = F.view(state)
-    return render(F.cam_x(state), F.cam_z(state), camh, state["yaw"], state["tilt"], below=below,
-                  fuel=state["fuel"], stats=stats)
+    return render(F.cam_x(state), F.cam_z(state), camh, state["yaw"], state["tilt"], below=below, stats=stats,
+                  plume=state["plume"])
 
 
 def spans_of(pts):
@@ -227,22 +270,43 @@ def spans_of(pts):
     return [(y, left[y], right[y]) for y in range(top, bottom) if left[y] < right[y]]
 
 
-def fuel_line(fuel):
-    """The fuel left as a polygon, nothing when the line has no length."""
-    w = fuel >> FUEL_SH
-    if not w:
-        return []
-    x, y = FUEL_X, FUEL_Y
-    return [([(x, y), (x + w, y), (x + w, y + FUEL_H), (x, y + FUEL_H)], "land", FUEL_LEVEL)]
+def fuel_cells(fuel):
+    """The colours of the fuel bar's cells (a last drop still shows one)."""
+    n = fuel >> FUEL_SH or int(fuel > 0)
+    return [FUEL_COLOUR if i < n else 0 for i in range(FUEL_CELLS)]
 
 
-def render(camx, camz, camh=L.CAMH, yaw=0, tilt=0, below=SH.BELOW, fuel=0, stats=None):
+def radar_colour(x, z):
+    """The radar's colour of the tile whose near left corner is (x, z)."""
+    if WD.is_pad(PADS, x, z):
+        return RADAR_PAD
+    h = lambda a, b: L.HMAP[b & L.MASK][a & L.MASK]
+    if not (h(x, z) or h(x + 1, z) or h(x, z + 1) or h(x + 1, z + 1)):
+        return RADAR_SEA
+    low = h(x, z)
+    return RADAR_HIGH if low >= RADAR_HIGH_FROM else RADAR_MID if low >= RADAR_MID_FROM else RADAR_LOW
+
+
+def radar(img, camx, camz):
+    fz = (camz & 255) * L.T >> 8
+    tx, tz = camx >> 8, (camz >> 8) + ((fz + SH.SHIPZ - L.ZNEAR) >> 5)    # the tile under the craft
+    for j in range(RADAR_D):
+        for i in range(RADAR_W):
+            img[RADAR_Y + j][RADAR_X + i] = radar_colour((tx - RADAR_W // 2 + i) & L.MASK,
+                                                         (tz + RADAR_J - j) & L.MASK)
+    for row in img[RADAR_Y + RADAR_J - 1:RADAR_Y + RADAR_J + 2]:        # the craft: two bytes, three rows
+        row[RADAR_X + RADAR_W // 2 - 2:RADAR_X + RADAR_W // 2 + 2] = [RADAR_MARK] * 4
+
+
+def render(camx, camz, camh=L.CAMH, yaw=0, tilt=0, below=SH.BELOW, stats=None, plume=PL.EMPTY):
     img = [[BLACK] * W for _ in range(H)]
     records = [0] * H
-    for pts, ramp, level in list(polygons(camx, camz, camh, yaw, tilt, below)) + fuel_line(fuel):
+    for pts, ramp, level, *dot in list(polygons(camx, camz, camh, yaw, tilt, below, plume)):
         colours = pair(ramp, level)
         spans = spans_of(pts)
         for y, left, right in spans:
+            if records[y] >= (PL_ROOM if dot else SPANS):
+                continue
             img[y][left:right] = [colours[(x + y) & 1] for x in range(left, right)]
             records[y] += 1
         if stats is not None:
@@ -251,6 +315,7 @@ def render(camx, camz, camh=L.CAMH, yaw=0, tilt=0, below=SH.BELOW, fuel=0, stats
             stats["bytes"] += sum(((b + 1) >> 1) - (a >> 1) for _, a, b in spans)
     if stats is not None:
         stats["records"] = max(records)
+    radar(img, camx, camz)
     return img
 
 

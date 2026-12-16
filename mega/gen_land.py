@@ -1,5 +1,5 @@
 """Write the tables of mega/land.asm: land.inc (stay with the code), land_hi.inc (copied to $f000)
-and land_map.inc (the height map, copied to $d000)."""
+and land_map.inc (the world, put into the REU at the start)."""
 import os
 import sys
 
@@ -11,6 +11,7 @@ import ref_land as G  # noqa: E402
 from gen_data import bytes_block  # noqa: E402
 
 L, SH, R, F = G.L, G.SH, G.R, G.F
+WINDOW = 16                 # the window of the world in the C64's memory (world.asm)
 
 
 def write(name, lines):
@@ -23,9 +24,12 @@ def main():
     model = SH.VERTS + SH.SHADOW_VERTS
     out, low = [], []                             # low: copied to $0400, the unused screen
     for name, value in (("TILESX", L.TILESX), ("TILESZ", L.TILESZ), ("TILE", L.T), ("CAMH", L.CAMH),
-                        ("ZNEAR", L.ZNEAR), ("HALFW", L.TILESX // 2 * L.T), ("MAPMASK", L.MASK),
+                        ("ZNEAR", L.ZNEAR), ("HALFW", L.TILESX // 2 * L.T), ("MAPMASK", WINDOW - 1),
                         ("NCORN", n * (L.TILESZ + 1)), ("SCR_CX", G.CX), ("SCR_CY", G.CY),
-                        ("PADX", L.PADX), ("PADZ", L.PADZ), ("PADN", L.PADN),
+                        ("RADAR_W", G.RADAR_W), ("RADAR_D", G.RADAR_D), ("RADAR_J", G.RADAR_J), ("RADAR_MARK", G.RADAR_MARK),
+                        ("RADAR_PAD", G.RADAR_PAD), ("RADAR_SEA", G.RADAR_SEA), ("RADAR_LOW", G.RADAR_LOW),
+                        ("RADAR_MID", G.RADAR_MID), ("RADAR_HIGH", G.RADAR_HIGH),
+                        ("RADAR_MID_FROM", G.RADAR_MID_FROM), ("RADAR_HIGH_FROM", G.RADAR_HIGH_FROM),
                         ("CAMX0", L.CAMX0), ("CAMZ0", L.CAMZ0), ("ACCEL", L.ACCEL), ("DRAG", L.DRAG),
                         ("VMAX", L.VMAX), ("HSTEP", L.HSTEP), ("CAMH_MIN", L.CAMH_MIN), ("CAMH_MAX", L.CAMH_MAX),
                         ("FOGROWS", L.FOGROWS), ("SEA_UP", G.SEA_UP),
@@ -40,13 +44,23 @@ def main():
                         ("F_LANDVY", F.LAND_VY), ("F_LANDVH", F.LAND_VH), ("F_LANDTILT", F.LAND_TILT),
                         ("F_CRASH", F.CRASH_FRAMES), ("F_FUELMAX", F.FUEL_MAX), ("F_BURN", F.FUEL_BURN),
                         ("F_SIDEBURN", F.SIDE_BURN), ("F_REFUEL", F.REFUEL), ("C_BELOW", SH.BELOW),
-                        ("C_RBMAX", SH.RBMAX), ("C_RECIP0", SH.R0), ("FUEL_X", G.FUEL_X), ("FUEL_Y", G.FUEL_Y),
-                        ("FUEL_H", G.FUEL_H), ("FUEL_LEVEL", G.FUEL_LEVEL)):
+                        ("C_RBMAX", SH.RBMAX), ("C_RECIP0", SH.R0), ("FBARN", G.FUEL_CELLS + 1), ("FUELH", G.FUEL_ROWS),
+                        ("FUELK", G.FUEL_ABOVE), ("F_FUELCOL", G.FUEL_COLOUR),
+                        ("PL_NP", G.PL.NP), ("PL_LIFE", G.PL.LIFE), ("PL_SEED", G.PL.SEED),
+                        ("PL_EX2", G.PL.EX2), ("PL_EY2", G.PL.EY2), ("PL_OX", G.PL_OX),
+                        ("PL_TOP", G.CY + G.PL_OY), ("PL_ROOMCNT", 160 + 3 * G.PL_ROOM),
+                        ("PL_WHITE", list(G.RAMPS).index(G.PL_WHITE[0]) * 16 + G.PL_WHITE[1]),
+                        ("PL_YELLOW", list(G.RAMPS).index(G.PL_YELLOW[0]) * 16 + G.PL_YELLOW[1]),
+                        ("PL_DARK", list(G.RAMPS).index(G.PL_DARK[0]) * 16 + G.PL_DARK[1]),
+                        ("F_EMIT_HOVER", F.EMIT_HOVER), ("F_EMIT_SIDE", F.EMIT_SIDE),
+                        ("F_HOVER_VY", F.HOVER_VY)):
         out.append("%s = %d" % (name, value))
-    assert L.T == 32 and L.FOGROWS == 2 and L.MAPN == 64 and G.CY >= 0
+    assert L.T == 32 and L.FOGROWS == 2 and L.MAPN == 128 and G.CY >= 0
+    assert (G.RADAR_X, G.RADAR_Y) == (0, 0) and G.RADAR_W % 4 == 0    # world.asm
     assert (G.SIDE_DRAGSH, G.SIDE_STEP) == (4, 7)          # flight.asm has them in its code
-    assert G.FUEL_SH == 7 and list(G.RAMPS)[0] == "land" and F.FUEL_MAX >> G.FUEL_SH < 256 - G.FUEL_X
+    assert G.FUEL_SH == 9 and F.FUEL_MAX >> G.FUEL_SH == G.FUEL_CELLS == 32           # flight.asm
     low.append(bytes_block("sintab", R.SIN))
+    assert G.CY + G.PL_OY >= 0 and G.PL.JX == (0, 1, -1, 0)                        # plume.asm
 
     ramps = list(G.RAMPS)                           # land, sea, pad, craft, glass: 16 entries each
     assert ramps == ["land", "sea", "pad", "craft", "glass"]
@@ -68,8 +82,8 @@ def main():
     out.append(bytes_block("colorder", L.COLUMNS))
     out.append(bytes_block("rowbase", [k * n for k in range(L.TILESZ)]))
     low.append(bytes_block("fract", [f * L.T >> 8 for f in range(256)]))
-    out.append(bytes_block("maprowlo", [(m & 3) << 6 for m in range(L.MAPN)]))
-    out.append(bytes_block("maprowhi", [m >> 2 for m in range(L.MAPN)]))
+    out.append(bytes_block("maprowlo", [m * WINDOW for m in range(WINDOW)]))       # the window's rows
+    out.append(bytes_block("maprowhi", [0] * WINDOW))
     for k in range(L.TILESZ):                       # the fog step the 6502 computes
         for fz in range(L.T):
             j = L.TILESZ - 1 - k
@@ -106,7 +120,9 @@ def main():
                           bytes_block("negsqhi", [v >> 8 for v in negsq]),
                           bytes_block("recipz", L.RECIPZ),
                           bytes_block("patterns", patterns)])
-    write("land_map.inc", [bytes_block("heightmap", [h for row in L.HMAP for h in row])])
+    write("land_map.inc", [bytes_block("world_data", [h | 0x80 * G.WD.is_pad(G.PADS, x, z)
+                                                      for z, row in enumerate(L.HMAP)
+                                                      for x, h in enumerate(row)])])
 
 
 if __name__ == "__main__":

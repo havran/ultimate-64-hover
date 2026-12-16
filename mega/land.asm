@@ -10,8 +10,9 @@
 ; Build:  python mega/gen_land.py
 ;         64tass -a -q mega/land.asm -o mega/land.prg -l mega/land.lbl   (-D TEST=1: harness)
 ;
-; Memory: code and tables $0801-$3fff, the picture $4000-$cfff, the height map $d000 (RAM under
-; the I/O: $01 = $34 while drawing), slope table $e000, multiply and 1/z tables $f000-$faff,
+; Memory: code and tables $0801-$3fff, the picture $4000-$cfff, the window of the world $d000-$d1ff and the exhaust $d200
+; (RAM under the I/O: $01 = $34 while drawing; the world itself is in the REU, which the program
+; needs), slope table $e000, multiply and 1/z tables $f000-$faff,
 ; the last two of those pages are the span patterns, extents $fd00-$ff5f, row counts $0200, more tables $0400-$07ff (the screen is off).
 
         .weak
@@ -34,6 +35,7 @@ JOY     = 1
 CRAFT   = 1
 
 LINES   = SCRBOT
+FBAR    = $02c0         ; the fuel bar's cells (FBARN bytes), for the display interrupt
 TOPLINE = 59
 LINECYC = 3969
 X0WAIT  = 1036
@@ -93,6 +95,9 @@ c_srow  = $c7
 late    = $c8           ; pictures shown late (for measuring)
 c_rb2   = $d6           ; twice how far below the camera the craft is seen from
 c_yoff  = $d7           ; lines it stands lower than that alone would put it
+padrow  = $bf           ; 2 bytes: the pad flags of the tile row
+wptr    = $04           ; 2 bytes (world.asm)
+wptr2   = $07           ; 2 bytes
 yfull   = $c9           ; rows yfull .. yend - 1: the mesh fills the bytes innl .. innr - 1
 yend    = $ca
 itop    = $cb
@@ -130,7 +135,7 @@ oldmax  = $fd98
 innl    = $fe30         ; 152 bytes each
 innr    = $fec8
 
-HMAP    = $d000
+HMAP    = $d000         ; world.asm's HWIN
 NCRAFT  = NCORN + 4             ; screen points: the corners, the shadow's, the craft's
 
         .include "../lib/zp.asm"
@@ -182,6 +187,7 @@ phase2
         sta $d020
 .fi
         jsr show_picture
+        jsr radar_draw
 .if !TEST
         lda #0
         sta barnow
@@ -370,6 +376,8 @@ snext   txa
 
         .include "engine.asm"
         .include "flight.asm"
+        .include "world.asm"
+        .include "plume.asm"
         .include "../craft_math.asm"
 
 ; ------------------------------------------------------------ a picture
@@ -525,16 +533,16 @@ trowl   lda camtz
         adc krow
         and #MAPMASK
         tax
-        sec
-        sbc #PADZ
-        and #MAPMASK
-        sta mz
         lda maprowlo,x
         sta hrow
         lda maprowhi,x
         clc
         adc #>HMAP
         sta hrow + 1
+        adc #>(PWIN - HWIN)
+        sta padrow + 1
+        lda hrow
+        sta padrow
         inx
         txa
         and #MAPMASK
@@ -587,15 +595,9 @@ tcoll   ldx tcol
         and #MAPMASK
         sta mx1
         ; the tile's class and level
-        lda mz
-        cmp #PADN
-        bcs notpad
-        lda mx
-        sec
-        sbc #PADX
-        and #MAPMASK
-        cmp #PADN
-        bcs notpad
+        ldy mx
+        lda (padrow),y
+        bpl notpad
         lda #32                 ; pad
         sta tramp
         lda #8
@@ -702,11 +704,12 @@ tnext   inc tcol
         cmp c_srow
         bne +
         jsr draw_shadow
+        jsr plume_draw          ; behind the craft
         jsr draw_craft
 +       dec krow
         bmi +
         jmp trowl
-+       jmp fuel_line
++       jmp fuel_bar
 
 ; ------------------------------------------------------------ the craft
 ; rotation, camera height (c_camh), shadow points and the tile row to draw them after
@@ -1008,10 +1011,7 @@ high_load
         .include "land_hi.inc"
         .cerror * != $fd00, "copy_data copies thirteen pages of tables"
         .here
-map_load
-        .logical HMAP
         .include "land_map.inc"
-        .here
 
 ; ------------------------------------------------------------ start-up, run once before the picture
 start_up
@@ -1019,6 +1019,7 @@ start_up
         sta $00
         jsr copy_data           ; before the picture is cleared: they load there
         jsr qtab_init
+        jsr reu_init
         ldx #SCRBOT
 -       lda #255
         sta oldmin - 1,x
@@ -1057,10 +1058,6 @@ copy_data
         lda high_load + page * 256,x
         sta $f000 + page * 256,x
         .next
-        .for page = 0, page < 16, page += 1
-        lda map_load + page * 256,x
-        sta HMAP + page * 256,x
-        .next
         inx
         beq +
         jmp -
@@ -1070,5 +1067,8 @@ copy_data
 
 qtab_init
         #qtabinit
+
+reu_init
+        #reuinit
         .cerror * > $d000, "the program loads into the I/O"
         .cerror low_load > BUF * 256, "code and tables overlap the picture"
