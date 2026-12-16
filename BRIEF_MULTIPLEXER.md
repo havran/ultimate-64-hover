@@ -1,6 +1,6 @@
 # Brief for Claude Code: sprite multiplexer independent of turbo speed
 
-Repo: `havran/ultimate-64-hover` (this repo; the Hliadka plan is `PLAN.md` on `main`, the Lander
+Repo: `havran/ultimate-64-hover` (this repo; the "Patrol" game plan is `PLAN.md` on `main`, the Lander
 work is on branch `lander`). First read `CLAUDE.md` and `PLAN.md`. Their rules apply here too:
 reply to the user in Slovak, write code and comments in English, label every number as measured
 (py65 / VICE / Ultimate) or estimate, and push nothing.
@@ -13,7 +13,7 @@ to the fastest setting: 48 MHz, 64 MHz on boards that have it, which the Elite-I
 Lander work does). It must work with badline timing both on and off (bit 7), on PAL and NTSC.
 A test program `muxtest.prg` belongs with it.
 
-Later use: crosshair, contacts, shots and explosions in the game "Hliadka", possibly in a Lander
+Later use: crosshair, contacts, shots and explosions in the game "Patrol", possibly in a Lander
 remake. V1 is only the library and the test; do not change the game or the Lander yet. (The Lander
 today drives all 8 hardware sprites directly: the craft in 0-3, the exhaust in 4-7, y registers
 written in `craft_show` after `wait_flip`. Moving it onto a multiplexer is a separate stage.)
@@ -26,7 +26,7 @@ written in `craft_show` after `wait_flip`. Moving it onto a multiplexer is a sep
     not matter which buffer is on screen.
   - Sprite graphics must sit at the same offset in both banks (the same pointer value =
     `(address & $3FFF) / 64`).
-  - Memory is tight. Hliadka: models in `$4400-$5FFF`, bitmaps at `$6000` and `$E000`, the HUD is
+  - Memory is tight. Patrol: models in `$4400-$5FFF`, bitmaps at `$6000` and `$E000`, the HUD is
     planned at `$9000`. Lander: sprite data at `$4400-$45FF` (craft) and `$4500` (exhaust), code
     from `$4600`, height map `$9000`, tile map `$A000`, radar map `$B000`. Build the memory map from
     the `.lbl` files and propose where the multiplexer's sprite data goes (e.g. `$7F40-$7FFF` and

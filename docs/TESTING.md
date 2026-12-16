@@ -1,0 +1,55 @@
+# Testing the game
+
+How `mega/land.asm` is checked, and what has been measured. Back to the [main README](../README.md).
+
+## The reference tests
+
+`mega/ref_land.py` is the specification. `mega/test_land.py` runs the assembled program in the
+py65 6502 emulator and compares it with the reference: every byte of the picture, the state of the
+game and the SID registers.
+
+```
+python mega/test_land.py --quick     # a few minutes
+python mega/test_land.py             # everything, much longer
+```
+
+Needed: Python 3, `pip install py65`, and 64tass as `tools/64tass/64tass.exe`. The test assembles
+the sources again for each part, so do not edit them while it runs.
+
+It checks:
+
+1. single pictures: random places, heights, headings and tilts;
+2. flights with a scripted joystick (take off, landing, crash, random, a long tour), with the
+   cycles of the two rendering phases;
+3. the game: all nine pads, the score, three crashes and a new game, every tune;
+4. the whole program with a fake raster: every picture shown is complete, and the display never
+   falls into clearing and filling.
+
+## Measured
+
+Objects in three sizes (commit `888d2c5`). **py65** figures are CPU cycles without the time of the
+REU transfers.
+
+| what | value | how |
+|---|---|---|
+| gap between two displays | about 635 000 cycles | py65 |
+| phase 1 (world, edges, span lists), largest | 598 219 | py65, quick test |
+| phase 2 (clear and fill), largest | 450 175 | py65, a random flight of the full test |
+| most spans in a row | 30 of 32 | py65 |
+| pictures a second | 25.1, none late | Ultimate 64-II, firmware 3.15a, PAL, 64 MHz |
+
+The densest object views and tall objects right in front of the camera were also compared with the
+reference pixel for pixel (one-off scripts, not in the repository).
+
+On the real machine only the start picture of this version was compared with the reference, and
+it was identical. Not tried: NTSC, 48 MHz boards, other firmware.
+
+## On the Ultimate
+
+```
+python mega/run.py land           # build, upload, run, measure pictures a second
+python mega/run.py joy up fire    # hold joystick directions; "joy" alone lets go
+```
+
+The machine's address is `IP` in `mega/run.py`. The network password comes from
+`ULTIMATE_PASSWORD` in the environment or in a `.env` file (never commit it) and is not printed.
