@@ -7,6 +7,7 @@
 
         .weak
 ENGFILL = 1             ; 0: the program writes the span lists itself (tri.asm)
+INNER   = 0             ; 1: rows yfull .. yend - 1 get the bytes innl .. 159 - innr drawn whole
         .endweak
 zmin    = $24           ; phase 2: the bytes a row's spans reach
 zmax    = $25
@@ -139,19 +140,50 @@ rowl    stx fillrow
         lda oldmin,x
         cmp oldmax,x
         bcs cleared
+.if INNER
+        cpx yfull
+        bcc rubold
+        cpx yend
+        bcs rubold
+        lda innl,x              ; innr = 160 - the byte after the last one drawn whole
+        clc
+        adc innr,x
+        bcs rubold
+        cmp #160
+        bcs rubold
+        lda innl,x
+        ; what the last picture had left of the bytes drawn over anyway
+        cmp oldmax,x
+        bcc +
+        lda oldmax,x
++       sec
+        sbc oldmin,x
+        beq rright
+        bcc rright
+        ldy oldmin,x
+        sty firstb
+        jsr rub
+rright  lda #160                ; and right of them
+        sec
+        sbc innr,x
+        cmp oldmin,x
+        bcs +
+        lda oldmin,x
++       sta firstb
+        lda oldmax,x
+        sec
+        sbc firstb
+        beq cleared
+        bcc cleared
+        jsr rub
+        jmp cleared
+rubold  lda oldmin,x
+.fi
         sta firstb
         lda oldmax,x
         sec
         sbc firstb
-        tay
-        lda centrylo,y
-        sta djsr + 1
-        lda centryhi,y
-        sta djsr + 2
-        ldy firstb
-        lda #0
-djsr    jsr chain
-        ldx fillrow
+        jsr rub
 cleared lda #255
         sta zmin
         lda #0
@@ -203,12 +235,35 @@ nextrow ldx fillrow
         jmp rowl
 +       rts
 
+; A bytes (1 .. 160) from firstb on to 0; X is kept
+rub     tay
+        lda centrylo,y
+        sta rubj + 1
+        lda centryhi,y
+        sta rubj + 2
+        ldy firstb
+        lda #0
+rubj    jmp chain
+
 ; odd ends: Y = flags, A = the byte after the last whole one
-sodd    sta lastb
-        sty pflags
-        cpy #$80
+sodd    cpy #$80
         bcc soddl
-        ldy lastb               ; an odd right end: only the left pixel of that byte
+        cpy #$c0
+        bcs sboth
+        tay                     ; an odd right end only: the left pixel of that byte
+        lda (p0),y
+        eor pat
+        and #$f0
+        eor pat
+        sta (p0),y
+        sty lastb
+        iny
+        cpy zmax
+        bcc srest
+        sty zmax
+        bcs srest
+sboth   sta lastb               ; both ends odd
+        tay
         lda (p0),y
         eor pat
         and #$f0
@@ -216,12 +271,11 @@ sodd    sta lastb
         sta (p0),y
         iny
         cpy zmax
-        bcc +
+        bcc sleft
         sty zmax
-+       bit pflags
-        bvs sleft
-        bvc srest
-soddl   cmp zmax                ; an odd left end only
+        bcs sleft
+soddl   sta lastb
+        cmp zmax                ; an odd left end only
         bcc sleft
         sta zmax
 sleft   ldy firstb              ; only the right pixel of the first byte
@@ -234,8 +288,9 @@ sleft   ldy firstb              ; only the right pixel of the first byte
 srest   lda lastb
         sec
         sbc firstb
-        bne draw
-        beq sdone
+        beq +
+        jmp draw
++       jmp sdone
 
 ; n bytes from (p0),y: enter at 160 - n entries before the end
 chain

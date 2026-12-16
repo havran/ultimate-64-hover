@@ -6,6 +6,9 @@
 ;               face_index[3] = face_index[2]), tpat the pattern's number
 ;   tri_draw    the same with the vertices already in vxl .. vyh
 ;
+; Most polygons lie wholly on the picture: for them fsegment walks the ring with no clamping, no
+; rows above the screen and table slopes only; an edge the table lacks hands over to segment.
+;
 ; x of a side has 24 bits, x * 128 + 64 at its top: the middle byte is the byte column (x / 2),
 ; bit 7 of the low byte the odd pixel. A polygon that stays on the screen is walked in 16 bits;
 ; one that sticks out in 24, each end clamped to the screen.
@@ -27,6 +30,7 @@ xl      = $96           ; 3 bytes: left side's x
 sl      = $99           ; 3 bytes: its step a row
 xr      = $9c
 tclip   = $9f           ; 1: the polygon sticks out of the screen
+tbot    = $ce           ; the bottom vertex
 sr      = $24           ; 3 bytes
 tdy     = $27           ; 2 bytes
 tdx     = $29           ; 2 bytes
@@ -41,6 +45,7 @@ erem    = $38           ; 2 bytes
 esgn    = $3a
 emul    = $72           ; 3 bytes
 
+qtabinit .macro                 ; the table is built once: the program places the code
 qtab_init
         ldx #1                  ; x = dy
 qrow    stx tdy
@@ -80,6 +85,7 @@ qhput   sta QTAB,y              ; patched
         cpx #QH
         bne qrow
         rts
+        .endm
 
 ; ------------------------------------------------------------ a polygon
 tri_face
@@ -135,6 +141,7 @@ botrow  sta ybot
         lda row
         cmp ybot
         bcs tnone
+        sty tbot
         ; does it stay on the screen?
         ldx #3
 xc      lda vxh,x
@@ -183,6 +190,27 @@ setclip sta tclip
         sta p0
         sta rend                ; both sides have to load their first edge
         sta lend
+        ; wholly on the picture: no corner above it, below it or beside it
+        lda tclip
+        bne slow
+        ldx ri
+        lda vyh,x
+        bne slow
+        ldy tbot
+        lda vyh,y
+        bne slow
+        lda vyl,y
+        cmp #SCRBOT + 1
+        bcs slow
+        lda #<fsegment
+        sta segto + 1
+        lda #>fsegment
+        sta segto + 2
+        jmp fsegment
+slow    lda #<segment
+        sta segto + 1
+        lda #>segment
+        sta segto + 2
 
 ; one bit of A / tdy (A = remainder < tdy), shifted into tq
 fracbit .macro
@@ -437,8 +465,126 @@ segment #sidenext ri, rend, 1, xr, sr
 segdone stx row
         cpx ybot
         bcs +
-        jmp segment
+segto   jmp segment             ; patched: fsegment or segment
 +       rts
+
+; an edge of a polygon on the picture: from vertex Y (its top, at this row) down to vertex X;
+; x at the top to \1, the slope to \2 (two bytes: irow needs no more). Not in the table: to \3.
+fedge   .macro
+        sec
+        lda vxl,x
+        sbc vxl,y
+        sta tdx
+        lda vxh,x
+        sbc vxh,y
+        sta esgn
+        beq fpos
+        cmp #$ff
+        bne fback
+        sec
+        lda #0
+        sbc tdx
+        sta tdx
+        beq fback               ; 256 to the left
+fpos    lda tdx
+        cmp #QW
+        bcs fback
+        sec
+        lda vyl,x
+        sbc vyl,y
+        cmp #QH
+        bcs fback
+        tax
+        lda tdx
+        ora qrowlo,x
+        sta flo + 1
+        sta fhi + 1
+        lda qrowhi,x
+        sta flo + 2
+        ora #>(QW * QH)
+        sta fhi + 2
+        lda vxh,y               ; x * 128 + 64
+        lsr a
+        lda vxl,y
+        ror a
+        sta \1 + 1
+        lda #$80
+        ror a
+        sta \1
+        lda esgn
+        bne fneg
+flo     lda QTAB                ; patched
+        sta \2
+fhi     lda QTAB                ; patched
+        sta \2 + 1
+        jmp fdone
+fback   jmp \3
+fneg    lda flo + 1
+        sta nlo + 1
+        sta nhi + 1
+        lda flo + 2
+        sta nlo + 2
+        lda fhi + 2
+        sta nhi + 2
+        sec
+        lda #0
+nlo     sbc QTAB                ; patched
+        sta \2
+        lda #0
+nhi     sbc QTAB                ; patched
+        sta \2 + 1
+fdone
+        .endm
+
+fsegment
+        ldx row
+        cpx rend
+        bcs frnext
+        jmp fleft
+frnext  ldy ri
+        ldx nextr,y
+        stx ri
+        lda vyl,x
+        cmp row
+        beq frnext              ; it ends at or above this row
+        bcc frnext
+        sta rend
+        #fedge xr, sr, rback
+fleft   ldx row
+        cpx lend
+        bcs flnext
+        jmp frows
+flnext  ldy li
+        ldx nextl,y
+        stx li
+        lda vyl,x
+        cmp row
+        beq flnext
+        bcc flnext
+        sta lend
+        #fedge xl, sl, lback
+frows   lda rend                ; rows up to the nearest end
+        cmp lend
+        bcc +
+        lda lend
++       cmp ybot
+        bcc +
+        lda ybot
++       ldx row
+        sta iend + 1
+        jmp irow
+
+rback   sty ri                  ; take the edge again, the general way
+        lda row
+        sta rend
+        jmp slow
+lback   sty li
+        lda row
+        sta lend
+        jmp slow
+
+nextr   .byte 1, 2, 3, 0
+nextl   .byte 3, 0, 1, 2
 
 ; ------------------------------------------------------------ rows on the screen
 irow    lda xl+1

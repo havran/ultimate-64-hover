@@ -26,6 +26,7 @@ QTAB    = $e000
 OCCLUDE = 0
 FLY     = 0
 ENGFILL = 0             ; engine.asm: its own filler is not used, tri.asm writes the spans
+INNER   = 1             ; engine.asm: do not clear what innl .. innr says will be drawn over
 BOOT    = 0
 SHOWFPS = 0
 JOY     = 1             ; joycam.asm
@@ -92,6 +93,17 @@ c_tilt  = $c5
 c_camh  = $c6
 c_srow  = $c7
 late    = $c8           ; pictures shown late (for measuring)
+yfull   = $c9           ; rows yfull .. yend - 1: the mesh fills the bytes innl .. innr - 1
+yend    = $ca
+itop    = $cb
+icur    = $cc
+ixlo    = $cd
+ibot    = $cf
+ival    = $d0
+imrg    = $d1
+imirr   = $d2
+iptr    = $d3           ; 2 bytes
+ixhi    = $d5
 ; craft
 c_gptr  = $60           ; 2 bytes
 c_r0    = $62           ; 2 bytes
@@ -115,52 +127,16 @@ cnt     = $0200
 ppat0   = $fb00
 oldmin  = $fd00
 oldmax  = $fd98
+innl    = $fe30         ; 152 bytes each
+innr    = $fec8
 
 HMAP    = $d000
 NCRAFT  = NCORN + 4             ; screen points: the corners, the shadow's, the craft's
 
         .include "../lib/zp.asm"
         .include "../lib/init.asm"
-        lda #$2f                ; CPU port direction, as the KERNAL leaves it
-        sta $00
-        jsr copy_data           ; before the picture is cleared: they load there
-        jsr qtab_init
-        jsr clear_all
-        ldx #SCRBOT
--       lda #255
-        sta oldmin - 1,x
-        lda #0
-        sta oldmax - 1,x
-        dex
-        bne -
-        sta barcol
-        sta barcol2
-        sta barnow
-        sta black
-        sta nosync
-        sta vbl
-        sta lastvbl
-        sta late
-        sta velx
-        sta velz
-        sta c_yaw
-        sta c_tilt
-        lda #<CAMX0
-        sta camx
-        lda #>CAMX0
-        sta camx + 1
-        lda #<CAMZ0
-        sta camz
-        lda #>CAMZ0
-        sta camz + 1
-        lda #CAMH
-        sta camhv
-        lda #$ff
-        sta joyinj
-        lda #2
-        sta hold
-        lda #8
-        sta phase
+        jmp start_up            ; the start-up code lies behind the data, in the picture
+booted  jsr clear_all           ; from here on the picture's memory is the picture
 .if !TEST
         cli
 .fi
@@ -227,31 +203,6 @@ rtionly rti
 step    jsr camera_move
         jmp craft_steer
 
-; the tables to $f000 and the height map to $d000
-copy_data
-        lda #$34
-        sta $01
-        ldx #0
--
-        .for page = 0, page < 4, page += 1
-        lda low_load + page * 256,x
-        sta $0400 + page * 256,x
-        .next
-        .for page = 0, page < 13, page += 1
-        lda high_load + page * 256,x
-        sta $f000 + page * 256,x
-        .next
-        .for page = 0, page < 16, page += 1
-        lda map_load + page * 256,x
-        sta HMAP + page * 256,x
-        .next
-        inx
-        beq +
-        jmp -
-+       lda #$35
-        sta $01
-        rts
-
 ; y of vertex \1 < y of vertex \2: N set
 below   .macro
         lda vyl + \1
@@ -259,6 +210,166 @@ below   .macro
         lda vyh + \1
         sbc vyh + \2
         .endm
+
+; ------------------------------------------------------------ what needs no clearing
+; A point inside the projected outline of the mesh (near edge, sides, far edge) is covered by a
+; face that looks at us. So in a row below every far corner and above every near corner everything
+; between the two sides gets drawn: right of the rightmost place where the left side edge crosses
+; the row and left of the leftmost where the right one does (a hill on a side makes it cross more
+; than once). Each piece of a side counts with that one of its two vertices' x which claims less.
+; Such rows need clearing only outside of that.
+
+; A = y of corner \1 (register x or y), 0 .. 255
+cornery .macro
+        lda scryhi,\1
+        beq in
+        asl a
+        lda #0                  ; above the screen
+        bcs done
+        lda #255                ; far below it
+        bne done
+in      lda scrylo,\1
+done
+        .endm
+
+FARROW  = TILESZ * (TILESX + 1)
+
+; innl = the first byte drawn whole, innr = 160 - the byte after the last one
+inner_rows
+        lda #0
+        sta yfull
+        ldx #FARROW             ; the lowest far corner
+farl    #cornery x
+        cmp yfull
+        bcc +
+        sta yfull
++       inx
+        cpx #NCORN
+        bne farl
+        lda #SCRBOT             ; the highest near corner
+        sta yend
+        ldx #TILESX
+nearl   #cornery x
+        cmp yend
+        bcs +
+        sta yend
++       dex
+        bpl nearl
+        lda yfull
+        cmp yend
+        bcc +
+        rts                     ; no such row
++       lda #<innl
+        sta iptr
+        lda #>innl
+        sta iptr + 1
+        ldx #0
+        txa
+        jsr side
+        lda #<innr
+        sta iptr
+        lda #>innr
+        sta iptr + 1
+        ldx #TILESX
+        lda #$80
+
+; X = a side's near corner, A = 0: the left side, $80: the right one, its x mirrored (320 - x)
+side    sta imirr
+        lda yend
+        sta icur                ; rows icur .. yend - 1 have a value
+sseg    #cornery x
+        sta ibot
+        txa
+        clc
+        adc #TILESX + 1
+        tay                     ; Y = the farther vertex
+        #cornery y
+        cmp ibot
+        bcc sup                 ; as usual, the farther one is higher up
+        pha
+        lda ibot
+        sta itop
+        pla
+        sta ibot
+        jmp sclip
+sup     sta itop
+sclip   lda itop                ; rows [itop, ibot) are crossed, of those asked for
+        cmp yfull
+        bcs +
+        lda yfull
+        sta itop
++       lda yend
+        cmp ibot
+        bcs +
+        sta ibot
++       lda itop
+        cmp ibot
+        bcc +
+        jmp snext
++       lda scrxlo,y            ; the larger x of the two, on the right side the smaller
+        cmp scrxlo,x
+        lda scrxhi,y
+        sbc scrxhi,x
+        eor imirr
+        bpl sfar
+        lda scrxlo,x
+        sta ixlo
+        lda scrxhi,x
+        jmp shave
+sfar    lda scrxlo,y
+        sta ixlo
+        lda scrxhi,y
+shave   bit imirr
+        bpl splain
+        sta ixhi
+        sec
+        lda #<SCRW
+        sbc ixlo
+        sta ixlo
+        lda #>SCRW
+        sbc ixhi
+splain  cmp #0
+        bmi szero               ; first whole byte = (x + 1) / 2
+        cmp #2
+        bcs smax
+        lsr a
+        lda ixlo
+        ror a
+        adc #0
+        cmp #160
+        bcc sval
+smax    lda #160
+        bne sval
+szero   lda #0
+sval    sta ival
+        ldy itop
+        cpy icur
+        bcs smrg                ; no new row
+        lda icur
+        sta imrg
+        sty icur
+        lda ival
+-       sta (iptr),y
+        iny
+        cpy imrg
+        bne -
+smrg    cpy ibot                ; rows crossed before: the larger of the two
+        bcs snext
+        lda (iptr),y
+        cmp ival
+        bcs +
+        lda ival
+        sta (iptr),y
++       iny
+        bne smrg
+snext   txa
+        clc
+        adc #TILESX + 1
+        tax
+        cmp #FARROW
+        bcs +
+        jmp sseg
++       rts
 
         .include "engine.asm"
         .include "../joycam.asm"
@@ -405,8 +516,9 @@ cm4     sbc negsqhi,y
 +       inc krow
         lda krow
         cmp #TILESZ + 1
-        beq tiles
+        beq +
         jmp prow
++       jsr inner_rows
 
 ; rows from the back to the front; in a row the outer tiles first (colorder)
 tiles   lda #TILESZ - 1
@@ -895,7 +1007,8 @@ c_rz    .fill C_NALL, 0
 face_index .fill 4, 0
 scrxlo  .fill NCRAFT + C_NVERT
 scrxhi  .fill NCRAFT + C_NVERT
-scrylo  .fill NCRAFT + C_NVERT
+scrylo  = $0300                 ; (kept out of the program: it is written before it is read)
+        .cerror NCRAFT + C_NVERT > 256, "scrylo does not fit its page"
 scryhi  .fill NCRAFT + C_NVERT
 
         .include "land.inc"
@@ -914,5 +1027,76 @@ map_load
         .logical HMAP
         .include "land_map.inc"
         .here
+
+; ------------------------------------------------------------ start-up, run once before the picture
+start_up
+        lda #$2f                ; CPU port direction, as the KERNAL leaves it
+        sta $00
+        jsr copy_data           ; before the picture is cleared: they load there
+        jsr qtab_init
+        ldx #SCRBOT
+-       lda #255
+        sta oldmin - 1,x
+        lda #0
+        sta oldmax - 1,x
+        dex
+        bne -
+        sta barcol
+        sta barcol2
+        sta barnow
+        sta black
+        sta nosync
+        sta vbl
+        sta lastvbl
+        sta late
+        sta velx
+        sta velz
+        sta c_yaw
+        sta c_tilt
+        lda #<CAMX0
+        sta camx
+        lda #>CAMX0
+        sta camx + 1
+        lda #<CAMZ0
+        sta camz
+        lda #>CAMZ0
+        sta camz + 1
+        lda #CAMH
+        sta camhv
+        lda #$ff
+        sta joyinj
+        lda #2
+        sta hold
+        lda #8
+        sta phase
+        jmp booted
+
+; the tables to $f000 and the height map to $d000
+copy_data
+        lda #$34
+        sta $01
+        ldx #0
+-
+        .for page = 0, page < 4, page += 1
+        lda low_load + page * 256,x
+        sta $0400 + page * 256,x
+        .next
+        .for page = 0, page < 13, page += 1
+        lda high_load + page * 256,x
+        sta $f000 + page * 256,x
+        .next
+        .for page = 0, page < 16, page += 1
+        lda map_load + page * 256,x
+        sta HMAP + page * 256,x
+        .next
+        inx
+        beq +
+        jmp -
++       lda #$35
+        sta $01
+        rts
+
+qtab_init
+        #qtabinit
         .cerror * > $d000, "the program loads into the I/O"
         .cerror low_load > BUF * 256, "code and tables overlap the picture"
