@@ -6,6 +6,11 @@ A landing game over a filled 3D landscape, in 16 colours, for the Commodore 64 U
 (`mega/`, main file `mega/land.asm`). Fly over a world of 512 x 512 tiles with hills, sea,
 trees, houses, towers and rocks, and land on all nine pads.
 
+It is inspired by David Braben's **Lander** (1987, Acorn Archimedes) and the games that grew
+out of it, **Zarch** (Archimedes) and **Virus** (Atari ST, Amiga and others). It is not a port
+of any of them and is not affiliated with their authors or publishers: the code, graphics,
+sounds and world are this project's own.
+
 **Download:** `c64hover.prg` from the
 [releases](https://github.com/havran/ultimate-64-hover/releases) (test versions).
 
@@ -55,10 +60,6 @@ Flat shaded, dithered 3D polygons on the Commodore 64 (made for the turbo of the
 Commodore 64 Ultimate): rotation, perspective, back face culling and lighting all
 computed by the 6510, one render per buffer flip.
 Design notes and rules are in `CLAUDE.md`.
-
-Branch `engine-demo-001` keeps the engine demo (ship scenes and model viewer) with
-the built `.prg` files. The first build, before the second round of speed work, is
-commit `10a92b4`.
 
 ## Programs
 
