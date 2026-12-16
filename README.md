@@ -1,5 +1,56 @@
 # c64poly
 
+## The game
+
+A landing game over a filled 3D landscape, in 16 colours, for the Commodore 64 Ultimate
+(`mega/`, main file `mega/land.asm`). Fly over a world of 512 x 512 tiles with hills, sea,
+trees, houses, towers and rocks, and land on all nine pads.
+
+**Download:** `c64hover.prg` from the
+[releases](https://github.com/havran/ultimate-64-hover/releases) (test versions).
+
+**You need**
+
+- A C64 Ultimate or Ultimate 64 Elite II with **64 MHz turbo**, in **PAL** mode. It will not
+  run on a stock C64 or in an emulator, and most likely not on a 48 MHz board.
+- **Turbo Control** set to `U64 Turbo Registers` (the game then sets the speed itself).
+- **RAM Expansion Unit** enabled.
+- A joystick in **port 2**.
+
+Copy the file to the Ultimate (USB or FTP) and choose **Run**. The game does not check these
+settings: if one is missing you get a broken or black screen.
+
+**How to play**
+
+- The joystick turns and tilts the craft, and a tilted craft drifts that way. **Fire** is the
+  engine and burns fuel.
+- The dots on the radar point to the nearest pad not visited yet. The nine numbers in the bar
+  at the top show which pads are done.
+- Land gently: the two speeds in the bar are green when you may touch down, red when it would
+  break the craft.
+- A new pad scores 100, plus the fuel left, plus a bonus for being quick. A crash costs one of
+  three lives. The fuel gauge is at the bottom.
+
+**How it works.** The picture is 320 x 144, written straight into the border colour register
+in step with the raster beam, one raster line a row, at 25 pictures a second. The 6510 computes
+everything. The Python reference (`mega/ref_land.py`) is the specification, and the tests compare
+the 6502 program with it pixel for pixel.
+
+**Tested** on one Ultimate 64-II (firmware 3.15a, 64 MHz, PAL).
+
+**Build** (64tass and Python 3):
+
+    python mega/gen_land.py
+    64tass -a -q mega/land.asm -o c64hover.prg
+
+**Test** (needs `pip install py65`, and the assembler as `tools/64tass/64tass.exe`):
+
+    python mega/test_land.py --quick
+
+## Engine and demos
+
+The steps that led to the game.
+
 Flat shaded, dithered 3D polygons on the Commodore 64 (made for the turbo of the
 Commodore 64 Ultimate): rotation, perspective, back face culling and lighting all
 computed by the 6510, one render per buffer flip.
