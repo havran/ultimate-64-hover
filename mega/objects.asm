@@ -12,7 +12,7 @@ OSLOT   = NCRAFT                ; screen points 0..8: the craft's slots, which d
 
 ; ------------------------------------------------------------ which object
 ; ox, oz = the tile in the world (9 bits each), ohg = the height of its near left corner
-; -> A = the kind (1 .. 4), Z set if there is none
+; -> A = the object (3 * kind - 2 + size: 1 .. 12), Z set if there is none
 onone   lda #0
         rts
 
@@ -106,6 +106,14 @@ onext   dex
         adc otmp
         tax
         lda obj_kinds,x
+        sta otmp
+        lda oh                  ; its size: the hash's bits 6 and 7
+        asl a
+        rol a
+        rol a
+        and #3
+        clc
+        adc otmp
         rts
 
 ; ------------------------------------------------------------ the craft against it
@@ -340,6 +348,9 @@ oroof   stx oroofn              ; the first of the three roof faces in the table
         lda obj_roof,x
         jsr oscale
         sta ohf
+        cmp #OBJ_TALL           ; bit 7 of ohalf: oturns takes half the differences
+        ror a
+        sta ohalf
         ldx obase
         clc
         lda scrxlo + OSLOT,x
@@ -450,22 +461,14 @@ oturns  ldy oft0,x
         lda oft2,x
         tax                     ; X = s
         ldy oj                  ; Y = p
-        sec
-        lda scrxlo,x
-        sbc scrxlo,y
+        jsr odx
         sta od                  ; s.x - p.x
-        sec
-        lda scrylo,x
-        sbc scrylo,y
+        jsr ody
         sta od + 1              ; s.y - p.y
         ldx oopp
-        sec
-        lda scrxlo,x
-        sbc scrxlo,y            ; q.x - p.x
+        jsr odx                 ; q.x - p.x
         pha
-        sec
-        lda scrylo,x
-        sbc scrylo,y
+        jsr ody
         sta ohb                 ; q.y - p.y
         pla
         ldy od + 1
@@ -487,6 +490,27 @@ oturns  ldy oft0,x
         ora ocross
         rts
 +       lda #0
+        rts
+
+; point X less point Y, halved for a tall object (the low byte then holds it), in x and in y
+odx     sec
+        lda scrxlo,x
+        sbc scrxlo,y
+        sta otmp
+        lda scrxhi,x
+        sbc scrxhi,y
+        jmp ohalve
+ody     sec
+        lda scrylo,x
+        sbc scrylo,y
+        sta otmp
+        lda scryhi,x
+        sbc scryhi,y
+ohalve  bit ohalf
+        bpl +
+        lsr a
+        ror otmp
++       lda otmp
         rts
 
 ; the faces' points: walls front, left, right; the roof on the footprint; the roof on the walls
@@ -516,4 +540,5 @@ obase   .byte 0
 oroofn  .byte 0
 oleft   .byte 0
 ocross  .word 0
+ohalf   .byte 0
 rowr    .fill TILESZ + 1, 0     ; 1/z of every row of corners (draw_land)

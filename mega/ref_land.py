@@ -90,6 +90,8 @@ RAMPS = {
     "craft": (11, 12, 15, 1),
     "glass": (6, 14, 3),
     "roof": (9, 2, 10, 7),
+    "autumn": (9, 8, 7),                # brown, orange, yellow
+    "violet": (11, 4, 10),              # dark grey, purple, light red
 }
 CLASS = {L.LAND: "land", L.SEA: "sea", L.PAD: "pad"}
 SEA_UP = 4                          # the sea's levels this much up its ramp: blue, not black

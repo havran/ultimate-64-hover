@@ -69,7 +69,7 @@ def main():
     assert G.WD.TOP < 128 and G.WD.TOP + G.CAM_OVER < 256
 
     ramps = list(G.RAMPS)                           # land, sea, pad, craft, glass: 16 entries each
-    assert ramps == ["land", "sea", "pad", "craft", "glass", "roof"]
+    assert ramps == ["land", "sea", "pad", "craft", "glass", "roof", "autumn", "violet"]
     pairs, pid = [], []                             # every colour pair once: its number goes into a span
     for ramp in ramps:
         for level in range(16):
@@ -170,18 +170,27 @@ def main():
             for k, name in enumerate(("rect_x0", "rect_x1", "rect_z0", "rect_z1"))]
     open(os.path.join(HERE, "land_rects.inc"), "w", newline="\n").write("\n".join(high) + "\n")
     objects = G.OBJ
-    kinds = [objects.SPEC[k] for k in (1, 2, 3, 4)]
-    for name, value in (("OBJ_EMPTY", objects.EMPTY), ("OBJ_PADCLEAR", objects.PAD_CLEAR), ("OBJ_ROWS", objects.ROWS), ("OBJ_FULL", objects.FULL_ROWS),
+    kinds = [objects.SPEC[k] for k in range(1, 13)]        # three sizes of the four kinds
+    for name, value in (("OBJ_EMPTY", objects.EMPTY), ("OBJ_PADCLEAR", objects.PAD_CLEAR), ("OBJ_ROWS", objects.ROWS), ("OBJ_TALL", objects.TALL), ("OBJ_FULL", objects.FULL_ROWS),
                         ("PADN", G.WD.PADN),
                         ("OBJ_BAND1", objects.BANDS[0]), ("OBJ_BAND2", objects.BANDS[1])):
         out.append("%s = %d" % (name, value))
-    for name, values in (("obj_wall", [sp["wall"] for sp in kinds]), ("obj_roof", [sp["roof"] for sp in kinds]),
-                         ("obj_shift", [sp["shift"] for sp in kinds]), ("obj_marg", [32 >> sp["shift"] for sp in kinds]),
-                         ("obj_height", [sp["wall"] + sp["roof"] for sp in kinds]),
-                         ("obj_col", [ramps.index(ramp) * 16 + level for sp in kinds
-                                      for ramp, level in (sp["walls"] or (("land", 0),) * 3) + sp["roofs"]]),
-                         ("obj_kinds", [k for band in objects.KINDS for k in band])):
-        out.append(bytes_block(name, values))
+    tables = [[("obj_wall", [sp["wall"] for sp in kinds]), ("obj_roof", [sp["roof"] for sp in kinds]),
+               ("obj_shift", [sp["shift"] for sp in kinds]), ("obj_marg", [32 >> sp["shift"] for sp in kinds]),
+               ("obj_height", [sp["wall"] + sp["roof"] for sp in kinds]),
+               ("obj_kinds", [3 * k - 2 for band in objects.KINDS for k in band])],
+              [("obj_col", [ramps.index(ramp) * 16 + level for sp in kinds
+                            for ramp, level in (sp["walls"] or (("land", 0),) * 3) + sp["roofs"]])]]
+    lines = []                                              # blocks 8 and 9 behind the gauge's rows
+    for k, block in enumerate(tables, 8):
+        at = 0
+        for name, values in block:
+            lines.append("%s = HUDTAB + %d" % (name, 256 * k + at))
+            lines.append("        .byte %s" % ", ".join(map(str, values)))
+            at += len(values)
+        assert at <= 96, (k, at)
+        lines.append("        .fill %d, 0" % (96 - at))
+    open(os.path.join(HERE, "land_obj.inc"), "w", newline="\n").write("\n".join(lines) + "\n")
     assert G.WD.TOP + max(sp["wall"] + sp["roof"] for sp in kinds) + F.GEAR < 256
     cells = [G.WD.pad_cell(p) for p in G.PADS]
     for name, values in (("pad_xl", [p[0] & 255 for p in G.PADS]), ("pad_xh", [p[0] >> 8 for p in G.PADS]),

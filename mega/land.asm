@@ -682,11 +682,12 @@ rects_end
 
 ; the bar's tables and part of the sound: blocks of 96 bytes behind the pixels of its first rows
 HUDTAB  = (BUF + FUEL_TOP) * 256 + 160
-HUDBLOCKS = 8
+HUDBLOCKS = 10
 hud_load
         .include "land_hud.inc"         ; blocks 0 .. 3
         .include "sound_hud.asm"        ; blocks 4 and 5
         .include "gauge_hud.asm"        ; blocks 6 and 7
+        .include "land_obj.inc"         ; blocks 8 and 9: the objects' tables
 
 copy_rects
         ldx #rects_end - RECTS

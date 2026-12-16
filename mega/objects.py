@@ -18,21 +18,43 @@ BANDS = (32, 64)                # ground lower than these: low, middle; else hig
 KINDS = ((TREE, TREE, HOUSE, TOWER),        # by the hash's bits 4 and 5, low ground
          (TREE, TREE, TREE, ROCK),          # middle
          (ROCK, ROCK, TREE, ROCK))          # high
+# Every kind comes in three sizes, picked by the hash's bits 6 and 7 (never both set here). at()
+# gives an object as 3 * kind - 2 + size (1 .. 12), 0 for none; SPEC is indexed by that.
 # walls and roof: heights in the world's units (a tile is 32 wide); footprint shift (the corners
-# move 1 / 2 ** shift of the diagonal inwards); (ramp, level) of the front, left and right face of
-# the walls and of the roof. With no walls the roof is the whole object, a pyramid.
-SPEC = {
-    TREE: dict(wall=0, roof=30, shift=2, walls=None, roofs=(("land", 6), ("land", 8), ("land", 2))),
-    HOUSE: dict(wall=10, roof=10, shift=3, walls=(("pad", 12), ("pad", 9), ("pad", 6)),
-                roofs=(("roof", 6), ("roof", 8), ("roof", 4))),
-    TOWER: dict(wall=30, roof=10, shift=2, walls=(("pad", 12), ("pad", 9), ("pad", 6)),
-                roofs=(("roof", 6), ("roof", 8), ("roof", 4))),
-    ROCK: dict(wall=0, roof=11, shift=3, walls=None, roofs=(("pad", 5), ("pad", 8), ("pad", 3))),
+# move 1 / 2 ** shift of the diagonal inwards: 2 = half a tile wide, 3 = 3/4, 4 = 7/8); (ramp,
+# level) of the front, left and right face of the walls and of the roof. With no walls the roof is
+# the whole object, a pyramid.
+def _shades(ramp, level):
+    return ((ramp, level), (ramp, level + 2), (ramp, level - 2))
+
+
+def _walls(ramp):
+    return ((ramp, 12), (ramp, 9), (ramp, 6))
+
+
+def _spec(wall, roof, shift, roofs, walls=None):
+    return dict(wall=wall, roof=roof, shift=shift, walls=walls, roofs=roofs)
+
+
+SIZES = {
+    TREE: (_spec(0, 24, 2, _shades("land", 8)),             # a young one, light
+           _spec(0, 42, 3, _shades("autumn", 8)),           # an orange one
+           _spec(0, 60, 4, _shades("land", 4))),            # a tall dark fir
+    HOUSE: (_spec(9, 9, 2, _shades("autumn", 8), _walls("pad")),        # a hut, orange roof
+            _spec(16, 14, 3, _shades("sea", 6), _walls("craft")),       # a white house, blue roof
+            _spec(20, 20, 4, _shades("roof", 6), _walls("autumn"))),    # a yellow hall, red roof
+    TOWER: (_spec(30, 10, 2, _shades("roof", 6), _walls("pad")),
+            _spec(46, 14, 2, _shades("violet", 7), _walls("pad")),
+            _spec(62, 18, 3, _shades("autumn", 8), _walls("craft"))),
+    ROCK: (_spec(0, 9, 3, _shades("pad", 5)),
+           _spec(0, 18, 3, _shades("violet", 4)),
+           _spec(0, 30, 4, _shades("pad", 4))),
 }
+SPEC = {3 * kind - 2 + size: spec for kind, sizes in SIZES.items() for size, spec in enumerate(sizes)}
 
 
 def at(x, z, ground):
-    """The kind on the tile (x, z), 0 for none; ground = height of its near left corner."""
+    """The object on the tile (x, z), 0 for none; ground = height of its near left corner."""
     bx, bz = x >> 2, z >> 2
     h = WD.NOISE[(WD.NOISE[bx] + bz) & 255]
     if h & EMPTY == EMPTY or (x & 3, z & 3) != (h & 3, h >> 2 & 3) or not ground:
@@ -42,7 +64,7 @@ def at(x, z, ground):
            (z - pz + PAD_CLEAR) & WD.MASK < WD.PADN + 2 * PAD_CLEAR:
             return 0
     band = 0 if ground < BANDS[0] else 1 if ground < BANDS[1] else 2
-    return KINDS[band][h >> 4 & 3]
+    return 3 * KINDS[band][h >> 4 & 3] - 2 + (h >> 6)
 
 
 def height_at(kind, fx, fz, tile=32):
@@ -54,9 +76,15 @@ def height_at(kind, fx, fz, tile=32):
     return sp["wall"] + sp["roof"] if m <= fx <= tile - m and m <= fz <= tile - m else 0
 
 
-def clockwise(p, q, s):
-    """On the screen (y down). The 6502 subtracts the low bytes: the differences fit a byte."""
+TALL = 64                       # an apex this many pixels high: the turn test takes half the differences
+
+
+def clockwise(p, q, s, half=False):
+    """On the screen (y down). The 6502 multiplies one byte differences: of a tall object half of
+    them, so that they fit."""
     d = q[0] - p[0], q[1] - p[1], s[0] - p[0], s[1] - p[1]
+    if half:
+        d = tuple(v >> 1 for v in d)
     assert all(-128 <= v <= 127 for v in d), d
     return d[0] * d[3] - d[1] * d[2] > 0
 
@@ -87,6 +115,6 @@ def faces(kind, corners, rf, rb, far=False):
     ha = sp["roof"] * ((rf + rb) >> 1) >> 7
     apex = (b0[0] + b2[0]) >> 1, ((b0[1] + b2[1]) >> 1) - ha
     for pts, colour in list(zip(([b0, apex, b3], [b1, apex, b0], [b3, apex, b2]), sp["roofs"]))[:1 if far else 3]:
-        if clockwise(*pts):
+        if clockwise(*pts, half=ha >= TALL):
             out.append((pts,) + colour)
     return out
