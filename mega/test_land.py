@@ -90,64 +90,139 @@ def build():
     return machine
 
 
+def buffer(machine):
+    base = machine.labels["BUF"]
+    return [bytes(machine.mem[(base + y) << 8:((base + y) << 8) + G.W // 2]) for y in range(G.H)]
+
+
+def compare(got, want, what):
+    for y in range(G.H):
+        if got[y] != want[y]:
+            bad = [k for k in range(G.W // 2) if got[y][k] != want[y][k]]
+            raise AssertionError("%s: row %d differs in %d bytes from %d, got %s want %s"
+                                 % (what, y, len(bad), bad[0], [hex(got[y][k]) for k in bad[:8]],
+                                    [hex(want[y][k]) for k in bad[:8]]))
+
+
 def expected(state, stats=None):
     return G.H_buffer(G.picture(state, stats=stats))
 
 
+FIELDS = (("camx", 2), ("camz", 2), ("f_xfrac", 1), ("f_zfrac", 1), ("f_alt", 2), ("f_vx", 2), ("f_vz", 2),
+          ("f_vy", 2), ("c_yaw", 1), ("c_tilt", 1), ("f_mode", 1), ("f_timer", 1), ("f_fuel", 2))
+MODES = {G.F.FLYING: "flying", G.F.LANDED: "landed", G.F.CRASHED: "crashed"}
+
+
+def fields(state):
+    """A state as the bytes the program keeps (the timer counts only while crashed)."""
+    return {"camx": state["x"] >> 8, "camz": state["z"] >> 8, "f_xfrac": state["x"] & 255,
+            "f_zfrac": state["z"] & 255, "f_alt": state["alt"], "f_vx": state["vx"] & 0xFFFF,
+            "f_vz": state["vz"] & 0xFFFF, "f_vy": state["vy"] & 0xFFFF, "c_yaw": state["yaw"],
+            "c_tilt": state["tilt"], "f_mode": state["mode"], "f_timer": state["timer"], "f_fuel": state["fuel"]}
+
+
 def put(machine, state):
-    mem, labels = machine.mem, machine.labels
-    for name, value in (("camx", state["x"]), ("camz", state["z"])):
-        mem[labels[name]], mem[labels[name] + 1] = value & 255, value >> 8
-    mem[labels["camhv"]] = state["h"]
-    mem[labels["c_yaw"]], mem[labels["c_tilt"]] = state["yaw"], state["tilt"]
-    mem[labels["velx"]], mem[labels["velz"]] = state["vx"] & 255, state["vz"] & 255
+    want = fields(state)
+    for name, size in FIELDS:
+        for k in range(size):
+            machine.mem[machine.labels[name] + k] = want[name] >> 8 * k & 255
+
+
+def check_state(machine, state, what):
+    want = fields(state)
+    for name, size in FIELDS:
+        got = sum(machine.mem[machine.labels[name] + k] << 8 * k for k in range(size))
+        if name == "f_timer" and state["mode"] != G.F.CRASHED:
+            continue
+        assert got == want[name], "%s: %s is %d, want %d" % (what, name, got, want[name])
+
+
+def pose(rnd, n):
+    """A random moment of a flight; every third one low over the pad, slow enough to land or not."""
+    F = G.F
+    state = G.start()
+    state["x"], state["z"] = rnd.randrange(1 << 24), rnd.randrange(1 << 24)
+    state["mode"] = rnd.choice((F.FLYING, F.FLYING, F.FLYING, F.LANDED, F.CRASHED))
+    state["alt"] = rnd.randrange(20 * 256, F.ALT_MAX * 256)
+    state["vx"], state["vz"] = rnd.randrange(-900, 901), rnd.randrange(-900, 901)
+    state["vy"] = rnd.randrange(-500, 401)
+    state["yaw"], state["tilt"] = rnd.randrange(256), rnd.randrange(0, SH.TILTMAX + 1, SH.TSTEP)
+    state["timer"] = rnd.choice((1, 2, rnd.randrange(1, F.CRASH_FRAMES)))
+    state["fuel"] = rnd.choice((F.FUEL_MAX, rnd.randrange(F.FUEL_MAX + 1), rnd.randrange(8), 0))
+    if n % 3 == 0:                              # around the pad, near its ground
+        state["x"] = ((F.STARTX << 8) + rnd.randrange(-90000, 90000)) & 0xFFFFFF
+        state["z"] = ((F.STARTZ << 8) + rnd.randrange(-90000, 90000)) & 0xFFFFFF
+        state["mode"] = F.FLYING
+        state["alt"] = F.STARTALT + rnd.randrange(0, 600)
+        state["vx"], state["vz"] = rnd.randrange(-300, 301), rnd.randrange(-300, 301)
+        state["vy"] = rnd.randrange(-260, 0)
+        state["tilt"] = rnd.choice((0, 0, 2, 4, 6, 8))
+    if state["mode"] == F.CRASHED:              # (a wreck does not move: only the crash sets this mode)
+        state["vx"] = state["vz"] = state["vy"] = 0
+    return state
 
 
 def poses(count):
     machine = build()
     labels = machine.labels
     rnd = random.Random(5)
+    seen = {}
     for n in range(count):
-        state = G.start()
-        state["x"], state["z"] = rnd.randrange(65536), rnd.randrange(65536)
-        if n % 4 == 0:                              # around the pad
-            state["x"] = (L.PADX * 256 + rnd.randrange(-1200, 1800)) & 65535
-            state["z"] = (L.PADZ * 256 + rnd.randrange(-2400, 600)) & 65535
-        state["h"] = rnd.choice((L.CAMH_MIN, L.CAMH_MAX, rnd.randrange(L.CAMH_MIN, L.CAMH_MAX + 1)))
-        state["yaw"], state["tilt"] = rnd.randrange(256), rnd.randrange(0, SH.TILTMAX + 1, SH.TSTEP)
-        # past the two steps of this picture: stand still and keep the pose
-        machine.mem[labels["joyinj"]] = 0xFF
-        want = G.advance(state, 0)
+        state = pose(rnd, n)
+        joy = rnd.choice((0, 0, UP, DOWN, LEFT, RIGHT, FIRE, FIRE | UP, FIRE | LEFT, UP | RIGHT))
+        machine.mem[labels["joyinj"]] = ~joy & 0xFF
+        want = G.advance(state, joy)
         put(machine, state)
         machine.run_to(labels["frame_done"])
-        TW.compare(TW.buffer(machine), expected(want), "pose %d %s" % (n, want))
-    print("poses: %d pictures exact (place, height, heading, tilt)" % count)
+        check_state(machine, want, "pose %d %s joy %d" % (n, state, joy))
+        compare(buffer(machine), expected(want), "pose %d %s" % (n, want))
+        seen[MODES[want["mode"]]] = seen.get(MODES[want["mode"]], 0) + 1
+    print("poses: %d pictures and states exact (%s)" % (count, ", ".join("%s %d" % kv for kv in sorted(seen.items()))))
 
 
-def flight(pictures, seed):
-    """A flight by random joystick moves."""
+def script(kind, n, state, rnd, held):
+    """The joystick for picture n of a flight."""
+    if kind == "land":                          # up, then down again gently: fire while sinking too fast
+        if n < 14:
+            return FIRE
+        return FIRE if state["vy"] < -110 else 0
+    if kind == "crash":                         # up and let go
+        return FIRE if n % 90 < 30 else 0
+    if n % 12 == 0:
+        return rnd.choice((0, UP, LEFT, RIGHT, FIRE, FIRE, FIRE, FIRE | UP, FIRE | UP, FIRE | LEFT,
+                           FIRE | RIGHT, FIRE | DOWN, UP | RIGHT))
+    return held
+
+
+def flight(pictures, seed, kind="random"):
+    """A flight by joystick moves from the pad."""
     machine = build()
     labels = machine.labels
     rnd = random.Random(seed)
     state, joy = G.start(), 0
     one, two, records = [], [], 0
+    events = {"took off": 0, "landed": 0, "crashed": 0}
     for n in range(pictures):
-        if n % 12 == 0:
-            joy = rnd.choice((0, UP, DOWN, LEFT, RIGHT, UP | RIGHT, UP | LEFT, DOWN | LEFT, FIRE | UP, FIRE | DOWN,
-                              UP, UP))
+        joy = script(kind, n, state, rnd, joy)
         machine.mem[labels["joyinj"]] = ~joy & 0xFF
+        before = state["mode"]
         state = G.advance(state, joy)
         one.append(machine.run_to(labels["phase2"]))
         two.append(machine.run_to(labels["frame_done"]))
         stats = dict(polygons=0, rows=0, bytes=0, records=0)
-        TW.compare(TW.buffer(machine), expected(state, stats), "flight %d picture %d %s" % (seed, n, state))
+        check_state(machine, state, "flight %s %d picture %d" % (kind, seed, n))
+        compare(buffer(machine), expected(state, stats), "flight %s %d picture %d %s" % (kind, seed, n, state))
         records = max(records, stats["records"])
-    print("flight %d: %d pictures exact, at most %d spans in a row (32 fit)" % (seed, pictures, records))
+        if state["mode"] != before:
+            key = {G.F.FLYING: "took off", G.F.LANDED: "landed", G.F.CRASHED: "crashed"}[state["mode"]]
+            events[key] += 1
+    print("flight %s %d: %d pictures and states exact, at most %d spans in a row (32 fit); %s"
+          % (kind, seed, pictures, records, ", ".join("%s %d" % kv for kv in events.items())))
     for name, v in (("phase 1 (world, edges, lists)", one), ("phase 2 (clear and fill)", two)):
         print("    %-30s min %d avg %d max %d" % (name, min(v), sum(v) // len(v), max(v)))
     print("    free between two displays about %d" % FREE)
     assert records <= 32 and max(two) < FREE
-    return max(one), max(two)
+    return events
 
 
 def whole_program(pictures, phase, joy):
@@ -218,10 +293,13 @@ def whole_program(pictures, phase, joy):
 def main():
     quick = "--quick" in sys.argv
     poses(12 if quick else 300)
-    flight(24 if quick else 200, 1)
+    events = [flight(40 if quick else 160, 1, "land"), flight(40 if quick else 200, 1, "crash"),
+              flight(24 if quick else 200, 1)]
     if not quick:
-        flight(200, 2)
-    whole_program(5 if quick else 12, 0, UP | RIGHT)
+        events.append(flight(200, 2))
+    for key in ("took off", "landed", "crashed"):
+        assert any(e[key] for e in events) or quick, "no flight %s" % key
+    whole_program(5 if quick else 12, 0, FIRE | UP)
     print("OK")
 
 

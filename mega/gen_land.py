@@ -10,7 +10,7 @@ sys.path.insert(0, HERE)
 import ref_land as G  # noqa: E402
 from gen_data import bytes_block  # noqa: E402
 
-L, SH, R = G.L, G.SH, G.R
+L, SH, R, F = G.L, G.SH, G.R, G.F
 
 
 def write(name, lines):
@@ -33,9 +33,19 @@ def main():
                         ("C_SHIPREL", SH.SHIPZ - L.ZNEAR), ("C_BELOW2", 2 * SH.BELOW),
                         ("C_CLEARANCE", SH.BELOW + SH.MINALT), ("C_YSTEP", SH.YSTEP), ("C_TSTEP", SH.TSTEP),
                         ("C_TILTMAX", SH.TILTMAX), ("C_LIGHTX", R.LIGHT[0] & 255), ("C_LIGHTY", R.LIGHT[1] & 255),
-                        ("C_LIGHTZ", R.LIGHT[2] & 255)):
+                        ("C_LIGHTZ", R.LIGHT[2] & 255),
+                        ("F_STARTX", F.STARTX), ("F_STARTZ", F.STARTZ), ("F_STARTALT", F.STARTALT),
+                        ("F_GRAVITY", F.GRAVITY), ("F_UP", F.THRUST_UP), ("F_SIDE", F.THRUST_SIDE),
+                        ("F_GEAR", F.GEAR), ("F_ALTMAX", F.ALT_MAX), ("F_CAMFLOOR", F.CAMFLOOR),
+                        ("F_LANDVY", F.LAND_VY), ("F_LANDVH", F.LAND_VH), ("F_LANDTILT", F.LAND_TILT),
+                        ("F_CRASH", F.CRASH_FRAMES), ("F_FUELMAX", F.FUEL_MAX), ("F_BURN", F.FUEL_BURN),
+                        ("F_SIDEBURN", F.SIDE_BURN), ("F_REFUEL", F.REFUEL), ("C_BELOW", SH.BELOW),
+                        ("C_RBMAX", SH.RBMAX), ("C_RECIP0", SH.R0), ("FUEL_X", G.FUEL_X), ("FUEL_Y", G.FUEL_Y),
+                        ("FUEL_H", G.FUEL_H), ("FUEL_LEVEL", G.FUEL_LEVEL)):
         out.append("%s = %d" % (name, value))
     assert L.T == 32 and L.FOGROWS == 2 and L.MAPN == 64 and G.CY >= 0
+    assert (G.SIDE_DRAGSH, G.SIDE_STEP) == (4, 7)          # flight.asm has them in its code
+    assert G.FUEL_SH == 7 and list(G.RAMPS)[0] == "land" and F.FUEL_MAX >> G.FUEL_SH < 256 - G.FUEL_X
     low.append(bytes_block("sintab", R.SIN))
 
     ramps = list(G.RAMPS)                           # land, sea, pad, craft, glass: 16 entries each

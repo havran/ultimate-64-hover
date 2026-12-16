@@ -1,15 +1,16 @@
-; The landscape with the hovercraft in 320 x 152 hires pixels, 16 colours, 25 pictures a second.
+; The landscape with the hovercraft in 320 x 144 hires pixels, 16 colours, 25 pictures a second.
 ;
 ; The display and the renderer are engine.asm's (as wide.asm). The world, the camera and the drawing
 ; order are lander.asm's, the craft is craft.asm's model, drawn as polygons into the same picture:
-; no sprites. The joystick in port 2 flies the camera and turns the craft (fire + up/down: height).
+; no sprites. The craft flies (flight.asm): the joystick in port 2 turns and tilts it, which pushes
+; it that way, fire is the engine upwards.
 ;
 ; Spec: mega/ref_land.py, check: mega/test_land.py.
 ;
 ; Build:  python mega/gen_land.py
 ;         64tass -a -q mega/land.asm -o mega/land.prg -l mega/land.lbl   (-D TEST=1: harness)
 ;
-; Memory: code and tables $0801-$37ff, the picture $3800-$cfff, the height map $d000 (RAM under
+; Memory: code and tables $0801-$3fff, the picture $4000-$cfff, the height map $d000 (RAM under
 ; the I/O: $01 = $34 while drawing), slope table $e000, multiply and 1/z tables $f000-$faff,
 ; the last two of those pages are the span patterns, extents $fd00-$ff5f, row counts $0200, more tables $0400-$07ff (the screen is off).
 
@@ -21,15 +22,15 @@ STOPAT  = -1
 TURBO   = $8f
 XBIG    = 1             ; poly16.asm: x is 16 bit
 SCRW    = 320
-SCRBOT  = 152
+SCRBOT  = 144
 QTAB    = $e000
 OCCLUDE = 0
-FLY     = 0
+FLY     = 1             ; flight.asm; craft_math.asm: fire does not mask a direction
 ENGFILL = 0             ; engine.asm: its own filler is not used, tri.asm writes the spans
 INNER   = 1             ; engine.asm: do not clear what innl .. innr says will be drawn over
 BOOT    = 0
 SHOWFPS = 0
-JOY     = 1             ; joycam.asm
+JOY     = 1
 CRAFT   = 1
 
 LINES   = SCRBOT
@@ -37,7 +38,7 @@ TOPLINE = 59
 LINECYC = 3969
 X0WAIT  = 1036
 LINEWAIT = 502
-BUF     = $38
+BUF     = $40
 
 klcnt   = $10           ; engine.asm, as in wide.asm
 barcol  = $13
@@ -83,9 +84,6 @@ ptmp    = $ba
 ; joystick camera
 camx    = $bb           ; 2 bytes
 camz    = $bd           ; 2 bytes
-velx    = $bf
-velz    = $c0
-camhv   = $c1
 joyinj  = $c2
 joyval  = $c3
 c_yaw   = $c4
@@ -93,6 +91,8 @@ c_tilt  = $c5
 c_camh  = $c6
 c_srow  = $c7
 late    = $c8           ; pictures shown late (for measuring)
+c_rb2   = $d6           ; twice how far below the camera the craft is seen from
+c_yoff  = $d7           ; lines it stands lower than that alone would put it
 yfull   = $c9           ; rows yfull .. yend - 1: the mesh fills the bytes innl .. innr - 1
 yend    = $ca
 itop    = $cb
@@ -199,9 +199,6 @@ halt    jmp halt
         jmp main_loop
 
 rtionly rti
-
-step    jsr camera_move
-        jmp craft_steer
 
 ; y of vertex \1 < y of vertex \2: N set
 below   .macro
@@ -372,7 +369,7 @@ snext   txa
 +       rts
 
         .include "engine.asm"
-        .include "../joycam.asm"
+        .include "flight.asm"
         .include "../craft_math.asm"
 
 ; ------------------------------------------------------------ a picture
@@ -709,7 +706,7 @@ tnext   inc tcol
 +       dec krow
         bmi +
         jmp trowl
-+       rts
++       jmp fuel_line
 
 ; ------------------------------------------------------------ the craft
 ; rotation, camera height (c_camh), shadow points and the tile row to draw them after
@@ -717,20 +714,6 @@ craft_setup
         jsr craft_matrix
         jsr craft_rotate
         jsr craft_light
-        lda fz                  ; camera height: the user's, raised over high ground
-        clc
-        adc #C_SHIPREL
-        tay
-        lda fx
-        clc
-        adc #64
-        jsr ground
-        clc
-        adc #C_CLEARANCE
-        cmp camhv
-        bcs +
-        lda camhv
-+       sta c_camh
         lda #255
         sta c_zmin
         lda #0
@@ -866,13 +849,15 @@ cproj   stx c_i
         tay
         lda c_recip,y
         sta c_rc
-        lda c_ry,x              ; y = CY + ((2 * below + y) * r >> 8)
+        lda c_ry,x              ; y = CY + ((2 * below + y) * r >> 8) + yoff
         clc
-        adc #C_BELOW2
+        adc c_rb2
         ldy c_rc
         jsr umul
         ldx c_i
         lda prod + 1
+        clc
+        adc c_yoff              ; (small: no carry)
         clc
         adc #SCR_CY
         sta scrylo + NCRAFT,x
@@ -1049,20 +1034,7 @@ start_up
         sta vbl
         sta lastvbl
         sta late
-        sta velx
-        sta velz
-        sta c_yaw
-        sta c_tilt
-        lda #<CAMX0
-        sta camx
-        lda #>CAMX0
-        sta camx + 1
-        lda #<CAMZ0
-        sta camz
-        lda #>CAMZ0
-        sta camz + 1
-        lda #CAMH
-        sta camhv
+        jsr fly_start
         lda #$ff
         sta joyinj
         lda #2
