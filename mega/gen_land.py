@@ -27,6 +27,8 @@ def main():
                         ("ZNEAR", L.ZNEAR), ("HALFW", L.TILESX // 2 * L.T), ("MAPMASK", WINDOW - 1),
                         ("NCORN", n * (L.TILESZ + 1)), ("SCR_CX", G.CX), ("SCR_CY", G.CY),
                         ("RADAR_W", G.RADAR_W), ("RADAR_D", G.RADAR_D), ("RADAR_J", G.RADAR_J), ("RADAR_MARK", G.RADAR_MARK),
+                        ("RADAR_DOT", G.RADAR_DOT), ("RADAR_NEAR", G.RADAR_NEAR), ("NPADS", len(G.PADS)),
+                        ("SEA_WAVE", G.WAVE),
                         ("RADAR_PAD", G.RADAR_PAD), ("RADAR_SEA", G.RADAR_SEA), ("RADAR_LOW", G.RADAR_LOW),
                         ("RADAR_MID", G.RADAR_MID), ("RADAR_HIGH", G.RADAR_HIGH),
                         ("RADAR_MID_FROM", G.RADAR_MID_FROM), ("RADAR_HIGH_FROM", G.RADAR_HIGH_FROM),
@@ -38,11 +40,12 @@ def main():
                         ("C_CLEARANCE", SH.BELOW + SH.MINALT), ("C_YSTEP", SH.YSTEP), ("C_TSTEP", SH.TSTEP),
                         ("C_TILTMAX", SH.TILTMAX), ("C_LIGHTX", R.LIGHT[0] & 255), ("C_LIGHTY", R.LIGHT[1] & 255),
                         ("C_LIGHTZ", R.LIGHT[2] & 255),
-                        ("F_STARTX", F.STARTX), ("F_STARTZ", F.STARTZ), ("F_STARTALT", F.STARTALT),
+                        ("F_STARTX", F.STARTX & 0xFFFF), ("F_STARTZ", F.STARTZ & 0xFFFF), ("F_STARTALT", F.STARTALT),
+                        ("F_STARTXH", F.STARTX >> 16), ("F_STARTZH", F.STARTZ >> 16),
                         ("F_GRAVITY", F.GRAVITY), ("F_UP", F.THRUST_UP), ("F_SIDE", F.THRUST_SIDE),
                         ("F_GEAR", F.GEAR), ("F_ALTMAX", F.ALT_MAX), ("F_CAMFLOOR", F.CAMFLOOR),
                         ("F_LANDVY", F.LAND_VY), ("F_LANDVH", F.LAND_VH), ("F_LANDTILT", F.LAND_TILT),
-                        ("F_CRASH", F.CRASH_FRAMES), ("F_FUELMAX", F.FUEL_MAX), ("F_BURN", F.FUEL_BURN),
+                        ("F_CRASH", F.CRASH_FRAMES), ("F_CAMOVER", G.CAM_OVER), ("F_FUELMAX", F.FUEL_MAX), ("F_BURN", F.FUEL_BURN),
                         ("F_SIDEBURN", F.SIDE_BURN), ("F_REFUEL", F.REFUEL), ("C_BELOW", SH.BELOW),
                         ("C_RBMAX", SH.RBMAX), ("C_RECIP0", SH.R0), ("FBARN", G.FUEL_CELLS + 1), ("FUELH", G.FUEL_ROWS),
                         ("FUELK", G.FUEL_ABOVE), ("F_FUELCOL", G.FUEL_COLOUR),
@@ -55,12 +58,17 @@ def main():
                         ("F_EMIT_HOVER", F.EMIT_HOVER), ("F_EMIT_SIDE", F.EMIT_SIDE),
                         ("F_HOVER_VY", F.HOVER_VY)):
         out.append("%s = %d" % (name, value))
-    assert L.T == 32 and L.FOGROWS == 2 and L.MAPN == 128 and G.CY >= 0
+    assert L.T == 32 and L.FOGROWS == 2 and L.MAPN == 512 and G.WD.C == 128 and G.CY >= 0
     assert (G.RADAR_X, G.RADAR_Y) == (0, 0) and G.RADAR_W % 4 == 0    # world.asm
     assert (G.SIDE_DRAGSH, G.SIDE_STEP) == (4, 7)          # flight.asm has them in its code
     assert G.FUEL_SH == 9 and F.FUEL_MAX >> G.FUEL_SH == G.FUEL_CELLS == 32           # flight.asm
     low.append(bytes_block("sintab", R.SIN))
     assert G.CY + G.PL_OY >= 0 and G.PL.JX == (0, 1, -1, 0)                        # plume.asm
+
+    # draw.asm indexes slopetab with 32 + the step to the right, and the heights must fit 7 bits
+    grid = [G.WD.HEIGHTS[z] for z in range(G.WD.N)]
+    assert max(abs(row[x] - row[(x - 1) % G.WD.N]) for row in grid for x in range(G.WD.N)) < 32
+    assert G.WD.TOP < 128 and G.WD.TOP + G.CAM_OVER < 256
 
     ramps = list(G.RAMPS)                           # land, sea, pad, craft, glass: 16 entries each
     assert ramps == ["land", "sea", "pad", "craft", "glass"]
@@ -91,7 +99,7 @@ def main():
     out.append(bytes_block("fogtab", [L.fogged(lv, q) for q in range(17) for lv in range(16)]))
     out.append("fogrowlo\n        .byte " + ",".join("<(fogtab+%d)" % (16 * q) for q in range(17)))
     out.append("fogrowhi\n        .byte " + ",".join(">(fogtab+%d)" % (16 * q) for q in range(17)))
-    out.append(bytes_block("div3", [((d - 32) // 3) & 255 for d in range(64)]))
+    out.append(bytes_block("slopetab", [((d - 32) // 2) & 255 for d in range(64)]))
 
     # the craft: coordinates biased by 128 index the multiply tables
     for axis, name in enumerate(("c_bx", "c_by", "c_bz")):
@@ -107,6 +115,14 @@ def main():
     low.append(bytes_block("c_litpat", [craft + max(3, R.SHADE[i]) for i in range(256)]))
     low.append(bytes_block("c_recip", [SH.recip(z) for z in range(-64, 64)]))
     out.append(bytes_block("c_dir", [255 if d is None else d for d in SH.DIRECTIONS]))
+    out.append(bytes_block("noisetab", G.WD.NOISE))
+    cells = [G.WD.pad_cell(p) for p in G.PADS]
+    for name, values in (("pad_xl", [p[0] & 255 for p in G.PADS]), ("pad_xh", [p[0] >> 8 for p in G.PADS]),
+                         ("pad_zl", [p[1] & 255 for p in G.PADS]), ("pad_zh", [p[1] >> 8 for p in G.PADS]),
+                         ("pad_h", [p[2] for p in G.PADS]), ("pad_cx", [c[0] for c in cells]),
+                         ("pad_cz", [c[1] for c in cells]), ("radar_r", G.RADAR_DOTS)):
+        out.append(bytes_block(name, list(values)))
+    assert len(G.RADAR_DOTS) == 3
     write("land.inc", out)
     write("land_low.inc", low)
 
@@ -120,8 +136,8 @@ def main():
                           bytes_block("negsqhi", [v >> 8 for v in negsq]),
                           bytes_block("recipz", L.RECIPZ),
                           bytes_block("patterns", patterns)])
-    write("land_map.inc", [bytes_block("world_data", [h | 0x80 * G.WD.is_pad(G.PADS, x, z)
-                                                      for z, row in enumerate(L.HMAP)
+    write("land_map.inc", [bytes_block("world_data", [h | 0x80 * ((x, z) in cells)
+                                                      for z, row in enumerate(G.WD.COARSE)
                                                       for x, h in enumerate(row)])])
 
 

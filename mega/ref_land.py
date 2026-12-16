@@ -5,8 +5,9 @@ screen offset in hires pixels: twice as many, rounded once. The craft is ref/lan
 drawn as polygons into the same picture (no sprites): after the tile row that holds the nearest
 point of its shadow, so nearer land covers it. It flies as ref/lander_fly.py's (thrust, gravity,
 drag, landing on the pad, crashing, fuel), without the objects, shots and score. The fuel is a bar
-above the picture (fuel_cells), not in it; a radar at the picture's top left shows the land around the craft (world.py has the
-world: 128 x 128 with several pads).
+above the picture (fuel_cells), not in it. The world is world.py's: 1024 x 1024 tiles, islands in a
+sea, with several pads. A radar at the picture's top left shows 320 x 320 tiles around the craft and
+dots that point to the nearest pad it has not just left.
 
     python mega\\ref_land.py            writes mega/ref_land.png (a few frames) and prints the load
 """
@@ -24,17 +25,42 @@ import lander_ship as SH  # noqa: E402
 import world as WD  # noqa: E402
 
 # the world is world.py's, not lander.py's 64 x 64: the modules that look things up read it through L
-HEIGHTS, PADS = WD.build((L.PADX, L.PADZ))
-L.MAPN, L.MASK, L.HMAP, L.PADH = WD.N, WD.MASK, HEIGHTS, PADS[0][2]
-L._pad_tile = lambda x, z: WD.is_pad(PADS, x, z)
-L.TMAP = [[(lambda c, lv: c << 4 | lv)(*L.tile_level(x, z)) for x in range(WD.N)] for z in range(WD.N)]
+PADS = WD.PADS
+L.MAPN, L.MASK, L.HMAP, L.PADH = WD.N, WD.MASK, WD.HEIGHTS, PADS[0][2]
+L._pad_tile = WD.is_pad
+
+
+def tile_level(x, z):
+    """(class, level) as lander.py has it, the land shaded harder: the hills are to be seen."""
+    kind, level = L.tile_level(x, z)
+    if kind == L.LAND:
+        here, right = L.HMAP[z][x], L.HMAP[z][(x + 1) & L.MASK]
+        level = max(3, min(12, 5 + (right - here) // 2 + here // 16))
+    return kind, level
+
+
+L.TMAP = WD.lazy(lambda x, z: (lambda c, lv: c << 4 | lv)(*tile_level(x, z)))
 F.STARTALT = (L.PADH + F.GEAR) * 256
+F.STARTX = PADS[0][0] * 256 + WD.PADN * 128                     # tiles past 255: 18 bits
+F.STARTZ = PADS[0][1] * 256 + WD.PADN * 128 - F.SHIPREL * 8
+POS_MASK = WD.N * 65536 - 1                                     # x and z: 10 bits of tile, 16 below
 F.OB.ENABLED = False                # no objects in this landscape: nothing to fly into but the ground
 # Sideways the craft flies as briskly as the joystick camera before it (lander.py): the velocities
 # lose 1/16 of themselves a frame (they settle in a third of a second) and move the craft seven times
 # their value; a landing still wants them small.
 SIDE_DRAGSH, SIDE_STEP = 4, 7
 F.LAND_VH = 150
+CAM_OVER = 90               # the camera stays this much over the ground under the craft
+
+
+def view(s):
+    """(camera height, how far the craft is below the camera): over high hills the camera rises."""
+    alt = s["alt"] >> 8
+    camh = max(F.CAMFLOOR, alt + SH.BELOW, F.floor_height(s) + CAM_OVER)
+    return camh, camh - alt
+
+
+F.view = view
 
 R = L.R
 W, H = 320, 144            # 8 rows less than wide.asm: 2 KB more for the program
@@ -58,13 +84,16 @@ TICKS = 2                           # video frames (ticks of the world) a pictur
 # the fuel bar: FUEL_CELLS cells of 4 pixels, each FUEL_SH bits of fuel, on FUEL_ROWS raster lines
 # that start FUEL_ABOVE lines above the picture, at its left edge
 FUEL_CELLS, FUEL_SH, FUEL_ROWS, FUEL_ABOVE, FUEL_COLOUR = 32, 9, 4, 10, 7
-# the radar: RADAR_W x RADAR_D tiles, a pixel a tile, the far rows on top; the craft stays in row
+# the radar: RADAR_W x RADAR_D cells, a pixel a cell, the far rows on top; the craft stays in row
 # RADAR_J and column RADAR_W / 2
-RADAR_W, RADAR_D, RADAR_J = 40, 40, 20
+RADAR_W, RADAR_D, RADAR_J = 40, 40, 20      # in cells of 4 x 4 tiles, a pixel each
 RADAR_X, RADAR_Y = 0, 0
 RADAR_PAD, RADAR_SEA, RADAR_LOW, RADAR_MID, RADAR_HIGH = 1, 6, 13, 5, 9
-RADAR_MID_FROM, RADAR_HIGH_FROM = 20, 45        # heights of a tile's near left corner
+RADAR_MID_FROM, RADAR_HIGH_FROM = 30, 65        # heights of a tile's near left corner
 RADAR_MARK = 10                                 # light red: the craft
+RADAR_DOT, RADAR_DOTS = 1, (6, 10, 14)          # white dots at these distances towards a pad
+RADAR_NEAR = 18                                 # a pad this close gets a dot of its own
+WAVE = 2                        # every other sea tile this many levels darker: the sea is seen to move
 # the exhaust: ref/lander_plume.py's particles, each 2 x 1 pixels, from the craft's centre
 PL_OX, PL_OY = CX - PL.EX2, PL.DY - SH.CVY      # where the particles' (0, 0) is, from (0, centre row)
 PL_ROOM = 26                # a row with this many spans takes no particle: the craft's still have to fit
@@ -164,7 +193,7 @@ def polygons(camx, camz, camh, yaw, tilt, below, plume=PL.EMPTY):
             for part in L.split(ids, sy):
                 level = tile & 15
                 if tile >> 4 == L.SEA:
-                    level += SEA_UP
+                    level += SEA_UP - WAVE * ((tx + c + tz + k) & 1)    # (the parity of x ^ z)
                 yield [(sx[i], sy[i]) for i in part], CLASS[tile >> 4], L.fogged(level, q)
         if k == row:
             for tri in ((0, 1, 2), (0, 2, 3)):
@@ -177,7 +206,7 @@ def start():
     """Standing on the pad with a full tank."""
     return {"x": F.STARTX << 8, "z": F.STARTZ << 8, "alt": F.STARTALT, "vx": 0, "vz": 0, "vy": 0,
             "yaw": 0, "tilt": 0, "mode": F.LANDED, "timer": 0, "fuel": F.FUEL_MAX, "score": 0, "armed": 0,
-            "plume": PL.EMPTY, "rng": PL.SEED}
+            "plume": PL.EMPTY, "rng": PL.SEED, "pad": 0}
 
 
 def engine(s, joy):
@@ -204,8 +233,8 @@ def engine(s, joy):
     for k, sh in (("vx", SIDE_DRAGSH), ("vz", SIDE_DRAGSH), ("vy", F.DRAGSH)):
         assert -(128 << sh) <= s[k] < 128 << sh         # the 6502 takes v >> sh from one byte
         s[k] -= s[k] >> sh
-    s["x"] = (s["x"] + SIDE_STEP * s["vx"]) & 0xFFFFFF
-    s["z"] = (s["z"] + SIDE_STEP * s["vz"]) & 0xFFFFFF
+    s["x"] = (s["x"] + SIDE_STEP * s["vx"]) & POS_MASK
+    s["z"] = (s["z"] + SIDE_STEP * s["vz"]) & POS_MASK
     s["alt"] += s["vy"]
     if s["alt"] >= F.ALT_MAX * 256:
         s["alt"], s["vy"] = F.ALT_MAX * 256, 0
@@ -229,6 +258,8 @@ def tick(state, joy):
     if not fresh:
         s["plume"], s["rng"] = PL.step(s["plume"], s["rng"], *exhaust)
     F._contact(s)
+    if s["mode"] == F.LANDED:                   # remember the pad: the radar points elsewhere
+        s["pad"] = nearest_pad(craft_cell(F.cam_x(s), F.cam_z(s)))
     return s
 
 
@@ -243,7 +274,7 @@ def picture(state, stats=None):
     """The picture of a state."""
     camh, below = F.view(state)
     return render(F.cam_x(state), F.cam_z(state), camh, state["yaw"], state["tilt"], below=below, stats=stats,
-                  plume=state["plume"])
+                  plume=state["plume"], pad=state["pad"])
 
 
 def spans_of(pts):
@@ -276,29 +307,52 @@ def fuel_cells(fuel):
     return [FUEL_COLOUR if i < n else 0 for i in range(FUEL_CELLS)]
 
 
+def craft_cell(camx, camz):
+    """The radar cell (8 x 8 tiles) under the craft."""
+    fz = (camz & 255) * L.T >> 8
+    tx, tz = camx >> 8, (camz >> 8) + ((fz + SH.SHIPZ - L.ZNEAR) >> 5)    # the tile under the craft
+    return (tx & WD.MASK) // WD.K, (tz & WD.MASK) // WD.K
+
+
+def towards(cell, pad):
+    """The signed way in cells from cell to a pad, the short way round the world."""
+    return tuple((p - c + WD.C // 2) % WD.C - WD.C // 2 for p, c in zip(WD.pad_cell(pad), cell))
+
+
+def nearest_pad(cell, but=None):
+    """The number of the nearest pad (the larger of the two distances), the first of equals."""
+    return min((max(map(abs, towards(cell, p))), i) for i, p in enumerate(PADS) if i != but)[1]
+
+
 def radar_colour(x, z):
-    """The radar's colour of the tile whose near left corner is (x, z)."""
-    if WD.is_pad(PADS, x, z):
+    """The radar's colour of the cell at coarse point (x, z)."""
+    if any(WD.pad_cell(p) == (x, z) for p in PADS):
         return RADAR_PAD
-    h = lambda a, b: L.HMAP[b & L.MASK][a & L.MASK]
+    h = lambda a, b: WD.COARSE[b % WD.C][a % WD.C]
     if not (h(x, z) or h(x + 1, z) or h(x, z + 1) or h(x + 1, z + 1)):
         return RADAR_SEA
     low = h(x, z)
     return RADAR_HIGH if low >= RADAR_HIGH_FROM else RADAR_MID if low >= RADAR_MID_FROM else RADAR_LOW
 
 
-def radar(img, camx, camz):
-    fz = (camz & 255) * L.T >> 8
-    tx, tz = camx >> 8, (camz >> 8) + ((fz + SH.SHIPZ - L.ZNEAR) >> 5)    # the tile under the craft
+def radar(img, camx, camz, pad=0):
+    cx, cz = craft_cell(camx, camz)
     for j in range(RADAR_D):
         for i in range(RADAR_W):
-            img[RADAR_Y + j][RADAR_X + i] = radar_colour((tx - RADAR_W // 2 + i) & L.MASK,
-                                                         (tz + RADAR_J - j) & L.MASK)
+            img[RADAR_Y + j][RADAR_X + i] = radar_colour((cx - RADAR_W // 2 + i) % WD.C, (cz + RADAR_J - j) % WD.C)
     for row in img[RADAR_Y + RADAR_J - 1:RADAR_Y + RADAR_J + 2]:        # the craft: two bytes, three rows
         row[RADAR_X + RADAR_W // 2 - 2:RADAR_X + RADAR_W // 2 + 2] = [RADAR_MARK] * 4
+    way = towards((cx, cz), PADS[nearest_pad((cx, cz), pad)])
+    far = max(map(abs, way))
+    # dots short of the pad, and one on the pad itself if the radar shows it
+    for r in [r for r in RADAR_DOTS if far > r + 1] + ([far] if 2 < far <= RADAR_NEAR else []):
+        x, z = ((abs(d) * r + far // 2) // far * (1 if d >= 0 else -1) for d in way)
+        left, top = (RADAR_W // 2 + x) & ~1, RADAR_J - z
+        for row in img[RADAR_Y + top:RADAR_Y + top + 2]:
+            row[RADAR_X + left:RADAR_X + left + 2] = [RADAR_DOT] * 2
 
 
-def render(camx, camz, camh=L.CAMH, yaw=0, tilt=0, below=SH.BELOW, stats=None, plume=PL.EMPTY):
+def render(camx, camz, camh=L.CAMH, yaw=0, tilt=0, below=SH.BELOW, stats=None, plume=PL.EMPTY, pad=0):
     img = [[BLACK] * W for _ in range(H)]
     records = [0] * H
     for pts, ramp, level, *dot in list(polygons(camx, camz, camh, yaw, tilt, below, plume)):
@@ -315,7 +369,7 @@ def render(camx, camz, camh=L.CAMH, yaw=0, tilt=0, below=SH.BELOW, stats=None, p
             stats["bytes"] += sum(((b + 1) >> 1) - (a >> 1) for _, a, b in spans)
     if stats is not None:
         stats["records"] = max(records)
-    radar(img, camx, camz)
+    radar(img, camx, camz, pad)
     return img
 
 

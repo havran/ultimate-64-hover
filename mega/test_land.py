@@ -130,14 +130,15 @@ def expected(state, stats=None):
     return G.H_buffer(G.picture(state, stats=stats))
 
 
-FIELDS = (("camx", 2), ("camz", 2), ("f_xfrac", 1), ("f_zfrac", 1), ("f_alt", 2), ("f_vx", 2), ("f_vz", 2),
+FIELDS = (("camx", 2), ("camz", 2), ("f_xh", 1), ("f_zh", 1), ("f_pad", 1), ("f_xfrac", 1), ("f_zfrac", 1), ("f_alt", 2), ("f_vx", 2), ("f_vz", 2),
           ("f_vy", 2), ("c_yaw", 1), ("c_tilt", 1), ("f_mode", 1), ("f_timer", 1), ("f_fuel", 2))
 MODES = {G.F.FLYING: "flying", G.F.LANDED: "landed", G.F.CRASHED: "crashed"}
 
 
 def fields(state):
     """A state as the bytes the program keeps (the timer counts only while crashed)."""
-    return {"camx": state["x"] >> 8, "camz": state["z"] >> 8, "f_xfrac": state["x"] & 255,
+    return {"camx": state["x"] >> 8 & 0xFFFF, "camz": state["z"] >> 8 & 0xFFFF, "f_xh": state["x"] >> 24,
+            "f_zh": state["z"] >> 24, "f_pad": state["pad"], "f_xfrac": state["x"] & 255,
             "f_zfrac": state["z"] & 255, "f_alt": state["alt"], "f_vx": state["vx"] & 0xFFFF,
             "f_vz": state["vz"] & 0xFFFF, "f_vy": state["vy"] & 0xFFFF, "c_yaw": state["yaw"],
             "c_tilt": state["tilt"], "f_mode": state["mode"], "f_timer": state["timer"], "f_fuel": state["fuel"]}
@@ -183,7 +184,12 @@ def pose(rnd, n):
     """A random moment of a flight; every third one low over the pad, slow enough to land or not."""
     F = G.F
     state = G.start()
-    state["x"], state["z"] = rnd.randrange(1 << 24), rnd.randrange(1 << 24)
+    state["x"], state["z"] = rnd.randrange(G.POS_MASK + 1), rnd.randrange(G.POS_MASK + 1)
+    state["pad"] = rnd.randrange(len(G.PADS))
+    if n % 5 == 1:                              # about an island: land, coast and sea
+        cx, cz, r = rnd.choice(G.WD.ISLANDS)[:3]
+        state["x"] = int((cx + rnd.uniform(-1.2, 1.2) * r) * G.WD.K * 65536) & G.POS_MASK
+        state["z"] = int((cz + rnd.uniform(-1.2, 1.2) * r) * G.WD.K * 65536) & G.POS_MASK
     state["mode"] = rnd.choice((F.FLYING, F.FLYING, F.FLYING, F.LANDED, F.CRASHED))
     state["alt"] = rnd.randrange(20 * 256, F.ALT_MAX * 256)
     state["vx"], state["vz"] = rnd.randrange(-900, 901), rnd.randrange(-900, 901)
@@ -192,10 +198,12 @@ def pose(rnd, n):
     state["timer"] = rnd.choice((1, 2, rnd.randrange(1, F.CRASH_FRAMES)))
     state["fuel"] = rnd.choice((F.FUEL_MAX, rnd.randrange(F.FUEL_MAX + 1), rnd.randrange(8), 0))
     if n % 3 == 0:                              # around the pad, near its ground
-        state["x"] = ((F.STARTX << 8) + rnd.randrange(-90000, 90000)) & 0xFFFFFF
-        state["z"] = ((F.STARTZ << 8) + rnd.randrange(-90000, 90000)) & 0xFFFFFF
+        pad = rnd.choice((0, rnd.randrange(len(G.PADS))))
+        dx, dz = ((G.PADS[pad][k] - G.PADS[0][k]) << 16 for k in (0, 1))
+        state["x"] = ((F.STARTX << 8) + dx + rnd.randrange(-90000, 90000)) & G.POS_MASK
+        state["z"] = ((F.STARTZ << 8) + dz + rnd.randrange(-90000, 90000)) & G.POS_MASK
         state["mode"] = F.FLYING
-        state["alt"] = F.STARTALT + rnd.randrange(0, 600)
+        state["alt"] = (G.PADS[pad][2] + F.GEAR) * 256 + rnd.randrange(0, 600)
         state["vx"], state["vz"] = rnd.randrange(-300, 301), rnd.randrange(-300, 301)
         state["vy"] = rnd.randrange(-260, 0)
         state["tilt"] = rnd.choice((0, 0, 2, 4, 6, 8))
@@ -217,12 +225,12 @@ def check_windows(machine, what):
     """The window of the world (world.asm) against the world itself, every byte of it."""
     mem, labels = machine.mem, machine.labels
     ram = lambda a: list.__getitem__(mem, a)        # under the I/O, whatever $01 shows
-    wx, wz = mem[labels["wx"]], mem[labels["wz"]]
+    wx, wz = (mem[labels[n]] | mem[labels[n] + 1] << 8 for n in ("wx", "wz"))
     for z in range(wz, wz + 16):
         for x in range(wx, wx + 16):
             at = (z & 15) * 16 + (x & 15)
-            pad = 0x80 * G.WD.is_pad(G.PADS, x & G.L.MASK, z & G.L.MASK)
-            assert (ram(0xD000 + at), ram(0xD100 + at)) == (G.HEIGHTS[z & G.L.MASK][x & G.L.MASK], pad), \
+            pad = 0x80 * G.WD.is_pad(x & G.L.MASK, z & G.L.MASK)
+            assert (ram(0xD000 + at), ram(0xD100 + at)) == (G.WD.HEIGHTS[z & G.L.MASK][x & G.L.MASK], pad), \
                 "%s: height window wrong at tile (%d, %d)" % (what, x, z)
 
 def poses(count):
@@ -254,8 +262,8 @@ def script(kind, n, state, rnd, held):
     if kind == "tour":                          # stay up and fly far: the windows stream, the world wraps
         way = (UP | RIGHT, UP | RIGHT, LEFT, DOWN | LEFT, UP, DOWN | RIGHT)[n // 60 % 6]
         return way | (FIRE if state["alt"] < 210 * 256 and state["vy"] < 100 else 0)
-    if kind == "crash":                         # up and let go
-        return FIRE if n % 90 < 30 else 0
+    if kind == "crash":                         # up and down again sliding sideways: it breaks
+        return FIRE if n % 90 < 14 else LEFT
     if n % 12 == 0:
         return rnd.choice((0, UP, LEFT, RIGHT, FIRE, FIRE, FIRE, FIRE | UP, FIRE | UP, FIRE | LEFT,
                            FIRE | RIGHT, FIRE | DOWN, UP | RIGHT))
@@ -269,7 +277,7 @@ def flight(pictures, seed, kind="random"):
     rnd = random.Random(seed)
     state, joy = G.start(), 0
     if kind == "tour":                          # begin high up, just short of the world's seam
-        state = dict(state, mode=G.F.FLYING, x=122 << 16, z=120 << 16, alt=200 * 256)
+        state = dict(state, mode=G.F.FLYING, x=506 << 16, z=504 << 16, alt=200 * 256)
         put(machine, state)
     one, two, records = [], [], 0
     tiles = [set(), set()]
@@ -286,7 +294,7 @@ def flight(pictures, seed, kind="random"):
         check_windows(machine, "flight %s %d picture %d" % (kind, seed, n))
         check_bar(machine, state, "flight %s %d picture %d" % (kind, seed, n))
         for i, k in enumerate("xz"):
-            tiles[i].add(state[k] >> 16 & G.L.MASK)
+            tiles[i].add(state[k] >> 16)
         compare(buffer(machine), expected(state, stats), "flight %s %d picture %d %s" % (kind, seed, n, state))
         records = max(records, stats["records"])
         if state["mode"] != before:

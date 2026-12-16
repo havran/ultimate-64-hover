@@ -217,9 +217,16 @@ notpad  ldy mx
         ora (hrow),y
         ora (hrow2),y
         bne land
-        lda #16                 ; sea
+        lda #16                 ; sea, every other tile darker: it is seen to move
         sta tramp
+        lda camtz
+        clc
+        adc krow
+        eor mx
+        lsr a
         lda #2 + SEA_UP
+        bcc shade
+        lda #2 + SEA_UP - SEA_WAVE
         bne shade
 land    lda #0
         sta tramp
@@ -235,9 +242,9 @@ land    lda #0
         lsr a
         lsr a
         clc
-        adc div3,y
+        adc slopetab,y
         clc
-        adc #6
+        adc #5
         bmi dark
         cmp #3
         bcs +

@@ -6,7 +6,7 @@
 ;   step        one video frame: the joystick, the craft's motion, the ground, the camera
 ;   fuel_bar    the fuel left into FBAR, which the display interrupt shows above the picture
 
-; position (24 bits: fraction \2, \3) += 7 * velocity \1
+; position (26 bits: fraction \2, \3, the tile's high bits \4) += 7 * velocity \1
 fmove   .macro
         lda \1
         sta c_tmp
@@ -37,6 +37,10 @@ fmove   .macro
 +       tya
         adc \3 + 1
         sta \3 + 1
+        tya
+        adc \4
+        and #1                  ; the world is 512 tiles round
+        sta \4
         .endm
 
 FLYING  = 0
@@ -52,6 +56,10 @@ fly_start
         sta camz
         lda #>F_STARTZ
         sta camz + 1
+        lda #F_STARTXH
+        sta f_xh
+        lda #F_STARTZH
+        sta f_zh
         lda #<F_STARTALT
         sta f_alt
         lda #>F_STARTALT
@@ -63,6 +71,7 @@ fly_start
         bpl -
         sta f_xfrac
         sta f_zfrac
+        sta f_pad
         sta f_timer
         sta c_yaw
         sta c_tilt
@@ -192,8 +201,8 @@ fdrag   lda f_vel,x
         dex
         dex
         bpl fdrag
-        #fmove f_vx, f_xfrac, camx
-        #fmove f_vz, f_zfrac, camz
+        #fmove f_vx, f_xfrac, camx, f_xh
+        #fmove f_vz, f_zfrac, camz, f_zh
         clc
         lda f_alt
         adc f_vy
@@ -347,6 +356,11 @@ fsit    lda f_floor             ; on the ground, at rest
         lda f_mode              ; standing on the pad refuels
         cmp #LANDED
         bne fview
+        jsr craftcell           ; remember the pad: the radar points elsewhere
+        lda #$ff
+        jsr nearest
+        lda nidx
+        sta f_pad
         lda f_fuel
         clc
         adc #F_REFUEL
@@ -369,6 +383,13 @@ fview   lda f_alt + 1
         bcs +
         lda #F_CAMFLOOR
 +       sta c_camh
+        lda f_floor             ; and F_CAMOVER over the ground under it
+        clc
+        adc #F_CAMOVER - F_GEAR
+        cmp c_camh
+        bcc +
+        sta c_camh
++       lda c_camh
         sec
         sbc f_alt + 1
         sta f_below             ; how far the craft is under the camera
@@ -435,6 +456,9 @@ f_vy    .word 0
 f_alt   .word 0
 f_xfrac .byte 0
 f_zfrac .byte 0
+f_xh    .byte 0                 ; bit 8 of the tile the camera is in
+f_zh    .byte 0
+f_pad   .byte 0                 ; the pad last stood on
 f_mode  .byte 0
 f_timer .byte 0
 f_floor .byte 0
