@@ -2,6 +2,10 @@
 ; mega/ships.asm (the same scene shown by racing the beam). Needs NOBJ, COLOR, VIEWER and the
 ; tables of the including program.
 
+        .weak
+HIRES   = 0             ; 1: screen coordinates in hires pixels, twice the offsets
+        .endweak
+
 ; ------------------------------------------------------------ zero page (from $80)
 ex0     = $80           ; edge end points, 16 bit signed
 ey0     = $82
@@ -417,7 +421,17 @@ project
         adc recipv
         bcc +
         inx
-+       bit sgn
++
+.if HIRES
+        asl prod                ; twice as far from the centre: >> 7 of the product, not >> 8
+        rol a
+        tay
+        txa
+        rol a
+        tax
+        tya
+.fi
+        bit sgn
         bmi pneg
         clc
         adc tmp2

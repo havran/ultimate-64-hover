@@ -5,6 +5,9 @@
 
         .weak
 SCRBOT  = 100
+SCRW    = 160           ; spans end at most here (255: the whole byte range)
+QTAB    = $8000         ; the slope table, 4 KB
+XBIG    = 0             ; 1: x is 16 bit (SCRW above 255), the tables' high bytes a page higher
         .endweak
 
 draw_polyn
@@ -101,7 +104,6 @@ eloop   ldy vk
 ; Slopes of short edges come from a table: floor(dx * 256 / dy) for dx < QW and
 ; dy < QH, exactly what the division below gives. Low bytes at QTAB, high bytes
 ; 2 KB above, rows of QW bytes. Built once at start.
-QTAB    = $8000
 QW      = 64
 QH      = 32
 
@@ -159,10 +161,18 @@ czero   lda #0
 
 ; X:A = table that the next edge writes
 set_side
+.if XBIG
+        sta wput+1
+        stx wput+2
+        sta wputh+1
+        inx
+        stx wputh+2
+.else
         sta fput+1
         stx fput+2
         sta wput+1
         stx wput+2
+.fi
         rts
 
 ; one bit of A / dy16 (A = remainder < dy16), shifted into dvd
@@ -339,16 +349,23 @@ start_x lda #$80                ; xa = ex0 + 0.5
         ldy ey0
         lda ey0+1
         bmi above
+.if XBIG
+        jmp visible
+.else
         ; both ends inside 0..160: no clamping, 8.8 is enough
         lda ex0+1
         ora ex1+1
         bne tovis
+.if SCRW < 255
         lda ex0
-        cmp #161
+        cmp #SCRW + 1
         bcs tovis
         lda ex1
-        cmp #161
+        cmp #SCRW + 1
         bcc inside
+.else
+        jmp inside              ; both ends are on the screen
+.fi
 tovis   jmp visible
 inside
         ldx #SCRBOT             ; endrow = min(ey1, SCRBOT)
@@ -372,6 +389,7 @@ fput    sta left,y              ; patched: left or right
         cpy endrow
         bne fwalk
         rts
+.fi
 above
         ; above the screen: xa += slope * -ey0 (slope and xa are consumed)
         sec
@@ -430,16 +448,40 @@ visible ldx #SCRBOT             ; endrow = min(ey1, SCRBOT)
         bcs +
         tax
 +       stx endrow
-walk    lda xa+2
+walk
+.if XBIG
+        ldx xa+2
+        lda xa+1
+        cpx #>SCRW
+        bcc wput                ; below the last page of the screen
+        bne wout                ; negative or far right
+        cmp #<SCRW + 1
+        bcc wput
+wout    lda #0
+        tax
+        bit xa+2
+        bmi wput
+        ldx #>SCRW
+        lda #<SCRW
+wput    sta left,y              ; patched: left or right
+        txa
+wputh   sta left + $100,y       ; patched: its high bytes
+.else
+        lda xa+2
         bmi wzero
         bne wmax
         lda xa+1
-        cmp #161
+.if SCRW < 255
+        cmp #SCRW + 1
         bcc wput
-wmax    lda #160
+.else
+        jmp wput
+.fi
+wmax    lda #SCRW
         bne wput
 wzero   lda #0
 wput    sta left,y              ; patched: left or right
+.fi
         clc
         lda xa
         adc slope

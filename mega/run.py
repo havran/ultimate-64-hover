@@ -4,6 +4,12 @@
     python mega\\run.py set x0=976 line=3973 frac=128      p_x0, p_line (16 bit), p_frac (8 bit) of the running program
     python mega\\run.py get                  the three values now
     python mega\\run.py ships                build the 3D scene (ships.asm), run it, measure frames a second
+    python mega\\run.py bars 6 2             wide: timing bar, colour of phase 1 and of phase 2 (bars 0 0: off)
+    python mega\\run.py land                 build the landscape with the craft (land.asm), run, measure
+    python mega\\run.py joy up right         land: hold these joystick directions (up down left right fire); joy: let go
+    python mega\\run.py wide                 build the 3D scene in 320 x 152 hires, one buffer (wide.asm), run, measure
+    python mega\\run.py shires               build the 3D scene in 256 x 152 hires (shires.asm), run, measure
+    python mega\\run.py hold 2               shires: video frames a picture at least (1: up to 50 Hz, 2: 25 Hz)
     python mega\\run.py hires                build the 320 x 152 test picture (hires.asm) and run it
     python mega\\run.py phase 9              hires: move it by single cycles, 0 .. 15 (8 at the start)
     python mega\\run.py bar 2                while rendering, colour the border around the picture (0: off)
@@ -87,7 +93,66 @@ def ships():
     poke(0x78, b"\x00")
 
 
+def shires():
+    sys.path.insert(0, os.path.dirname(HERE))
+    import test_shires
+    test_shires.assemble("shires")
+    main([os.path.join(HERE, "shires.prg")])
+    print("in step with the display: %.1f pictures a second, %.1f video frames a second" % rates())
+    poke(0x78, b"\x01")
+    time.sleep(1)
+    print("not waiting:              %.1f pictures a second (%.1f video frames)" % rates())
+    poke(0x78, b"\x00")
+
+
+def wide():
+    sys.path.insert(0, os.path.dirname(HERE))
+    import test_wide
+    test_wide.assemble("wide")
+    main([os.path.join(HERE, "wide.prg")])
+    # no "not waiting" figure here: with one buffer the display would catch rows just cleared
+    print("in step with the display: %.1f pictures a second, %.1f video frames a second" % rates())
+
+
+def land():
+    sys.path.insert(0, os.path.dirname(HERE))
+    import test_land
+    test_land.assemble("land")
+    main([os.path.join(HERE, "land.prg")])
+    time.sleep(1)
+    print("in step with the display: %.1f pictures a second, %.1f video frames a second" % rates())
+
+
+def joy(names):
+    """Press joystick directions in land.asm: 0 bits in its joyinj byte."""
+    bits = {"up": 1, "down": 2, "left": 4, "right": 8, "fire": 16}
+    mask = 0
+    for name in names:
+        mask |= bits[name]
+    for line in open(os.path.join(HERE, "land.lbl")):
+        key, _, value = line.partition("=")
+        if key.strip() == "joyinj":
+            poke(int(value.strip()[1:], 16), bytes([~mask & 0xFF]))
+            return
+    sys.exit("build first: python mega\\run.py land")
+
+
 def main(argv):
+    if argv and argv[0] == "land":
+        return land()
+    if argv and argv[0] == "joy":
+        return joy(argv[1:])
+    if argv and argv[0] == "wide":
+        return wide()
+    if argv and argv[0] == "bars":
+        poke(0x13, bytes([int(argv[1])]))
+        poke(0x22, bytes([int(argv[2])]))
+        return
+    if argv and argv[0] == "shires":
+        return shires()
+    if argv and argv[0] == "hold":
+        poke(0x16, bytes([int(argv[1])]))
+        return
     if argv and argv[0] == "ships":
         return ships()
     if argv and argv[0] == "hires":
@@ -98,7 +163,9 @@ def main(argv):
         poke(0x39, bytes([int(argv[1]) & 15]))
         return
     if argv and argv[0] == "bar":
-        poke(0xE6, bytes([int(argv[1])]))
+        for address in (0xE6, 0x13):            # barcol of ships.asm and of shires.asm
+            if address == 0x13 or peek(0x16)[0] == 0:
+                poke(address, bytes([int(argv[1])]))
         return
     if argv and argv[0] == "get":
         print("x0=%d line=%d frac=%d" % values())
