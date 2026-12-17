@@ -5,7 +5,8 @@ screen offset in hires pixels: twice as many, rounded once. The craft is ref/lan
 drawn as polygons into the same picture (no sprites): after the tile row that holds the nearest
 point of its shadow, so nearer land covers it. It flies as ref/lander_fly.py's (thrust, gravity,
 drag, landing on the pad, crashing, fuel), without the objects, shots and score. The bar with the
-game's state and the fuel gauge are in the picture's first and last rows (mission.py). The world is world.py's: 1024 x 1024 tiles, islands in a
+game's state and the fuel gauge are the VIC's text above and under the picture (mission.py), and the
+picture's first rows, which nothing reaches, are not shown. The world is world.py's: 1024 x 1024 tiles, islands in a
 sea, with several pads. A radar at the picture's top left shows 320 x 320 tiles around the craft and
 dots that point to the nearest pad it has not just left.
 
@@ -348,9 +349,13 @@ def picture(state, stats=None):
     """The picture of a state."""
     camh, below = F.view(state)
     return render(F.cam_x(state), F.cam_z(state), camh, state["yaw"], state["tilt"], below=below, stats=stats,
-                  plume=state["plume"], target=state["target"],
-                  bar=(state["visited"], state["target"], state["lives"], state["score"],
-                       state["vx"], state["vz"], state["vy"], state["fuel"]))
+                  plume=state["plume"], target=state["target"], visited=state["visited"])
+
+
+def hud_image(state):
+    """The text around the picture: 24 lines of 320 colours, the bar's 16 and the gauge's 8."""
+    return GM.cells_image(GM.hud_cells(state["visited"], state["target"], state["lives"], state["score"],
+                                       state["vx"], state["vz"], state["vy"], state["fuel"]))
 
 
 def spans_of(pts):
@@ -358,7 +363,7 @@ def spans_of(pts):
     screen, edges going down bound it on the right, edges going up on the left, and an edge is walked
     from its top end with x in 1/128 pixel (x + 1/2 at the top row, the slope truncated toward zero)."""
     ys = [y for _, y in pts]
-    top, bottom = max(GM.HUD_H, min(ys)), min(GM.FUEL_TOP, max(ys))
+    top, bottom = max(GM.HUD_H, min(ys)), min(H, max(ys))
     if top >= bottom:
         return []
     left, right = [W] * H, [0] * H
@@ -372,7 +377,7 @@ def spans_of(pts):
         slope = (abs(x1 - x0) << 7) // (y1 - y0)
         if x1 < x0:
             slope = -slope
-        for y in range(max(y0, GM.HUD_H), min(y1, GM.FUEL_TOP)):
+        for y in range(max(y0, GM.HUD_H), min(y1, H)):
             side[y] = max(0, min(W, (x0 * 128 + 64 + slope * (y - y0)) >> 7))
     return [(y, left[y], right[y]) for y in range(top, bottom) if left[y] < right[y]]
 
@@ -425,10 +430,10 @@ def radar(img, camx, camz, target=GM.NONE):
 
 
 def render(camx, camz, camh=L.CAMH, yaw=0, tilt=0, below=SH.BELOW, stats=None, plume=PL.EMPTY, target=GM.NONE,
-           bar=(1, 1, GM.LIVES, 0)):
+           visited=1):
     img = [[BLACK] * W for _ in range(H)]
     records = [0] * H
-    for pts, ramp, level, *dot in list(polygons(camx, camz, camh, yaw, tilt, below, plume, bar[0])):
+    for pts, ramp, level, *dot in list(polygons(camx, camz, camh, yaw, tilt, below, plume, visited)):
         colours = pair(ramp, level)
         spans = spans_of(pts)
         for y, left, right in spans:
@@ -443,7 +448,6 @@ def render(camx, camz, camh=L.CAMH, yaw=0, tilt=0, below=SH.BELOW, stats=None, p
     if stats is not None:
         stats["records"] = max(records)
     radar(img, camx, camz, target)
-    GM.hud(img, *bar)
     return img
 
 

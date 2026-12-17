@@ -6,46 +6,60 @@ that falls with the time since the last new pad. A crash costs one of three live
 back on the pad it last stood on; with no life left, and a while after the ninth pad, a new game
 starts.
 
-The bar over the landscape: the craft left (small ships), the sideways speed, the nine numbers
-(red = not visited, green = visited, the target framed), the speed up or down and the score. A
-speed is green while the craft may land with it, red when that would break it. Under the landscape
-is the fuel gauge: green, yellow under half a tank, red under a quarter. Each pad also has its
-number painted on it.
+The bar over the picture and the fuel gauge under it are the VIC's text in the game's own
+characters, every symbol one hires 8 x 8 character (see hud_cells): the craft left (two characters
+each, the halves in two colours), the sideways speed, the nine numbers (red = not visited, green =
+visited, white = the target), the speed up or down and the score; the gauge is green, yellow under
+half a tank, red under a quarter. A speed is green while the craft may land with it, red when that
+would break it. Each pad also has its number painted on it.
 """
+import json
+import os
+
 import lander_fly as F
-HUD_TOP, HUD_H = 0, 12          # the bar's rows
-FUEL_TOP = 132                  # the fuel gauge's rows from here; the landscape is between the two
+HUD_H = 12                      # the landscape's top rows: nothing reaches them, so the game neither
+                                # shows them nor keeps a buffer for them (the canvas starts under)
 LIVES = 3
 BONUS, BONUS_TICKS = 200, 8     # the bonus falls by one every so many ticks
 WIN_TICKS = 250                 # this long after the ninth pad a new game starts
 NONE = 255                      # no target
 
-RED, GREEN, WHITE, GREY, BLACK = 2, 5, 1, 15, 0
-YELLOW, DGREY = 7, 11
-# the gauge: "FUEL", then a byte of the bar for every 128 of fuel
-LABEL_BYTE, BAR_BYTE, BAR_BYTES, BAR_ROWS = 4, 22, F.FUEL_MAX >> 7, (3, 9)
+BLACK, WHITE, RED, GREEN, YELLOW, DGREY, SHADE = 0, 1, 2, 5, 7, 11, 12
 HALF_HI, QUARTER_HI = F.FUEL_MAX >> 9, F.FUEL_MAX >> 10   # fuel >> 8 under these: yellow, red
-# pixels are two to a byte, so everything in the bar stands on even columns: bytes of the picture
-LIFE_BYTE, LIFE_STEP = 1, 7
-HICON_BYTE, HSPEED_BYTE = 23, 31        # "<>" and three digits: the faster sideways speed / 8
-SQUARE_BYTE, SQUARE_STEP, SQUARE_W = 45, 8, 7
-VICON_BYTE, VSPEED_BYTE = 120, 125      # an arrow and three digits: the speed up or down / 4
-SCORE_BYTE, SCORE_STEP, SCORE_DIGITS = 141, 4, 4
+
+# the text around the picture: three rows of 40 cells (the bar, an empty one, the gauge), each one
+# hires 8 x 8 character in its colour (0 .. 15) on black
+TEXT_W, TEXT_ROWS = 40, 3
+BLANK = (0,) * 8
+LIFE_COL, SIDE_COL, SQUARE_COL, VERT_COL, SCORE_COL, SCORE_DIGITS = 0, 7, 13, 31, 36, 4   # squares: every other cell
+LABEL_COL, BAR_COL, BAR_CELLS = 2, 6, 32            # in the third row
 # 3 x 5 digits, rows from the top, bit 2 the left column
 FONT = (0o75557, 0o26227, 0o71747, 0o71717, 0o55711, 0o74717, 0o74757, 0o71111, 0o75757, 0o75717,
-        0o12421, 0o42124, 0o27222, 0o22272,     # 10 ..: left, right, up, down
-        0o74644, 0o55557, 0o74647, 0o44447)     # 14 ..: F U E L
+        0o12421, 0o42124, 0o27222, 0o22272)     # 10 ..: left, right, up, down
 LEFT_GLYPH, RIGHT_GLYPH, UP_GLYPH, DOWN_GLYPH = 10, 11, 12, 13
-# a spare ship, 8 rows of 12 pixels: . black, w white, g grey
-SHIP = ("............",
-        ".....ww.....",
-        "....wwgg....",
-        "...wwwggg...",
-        "..wwwwgggg..",
-        ".wwwwwggggg.",
-        "gg..gggg..gg",
-        "............")
-SHIP_TOP = 2                    # rows below HUD_TOP
+# the text's glyphs: 0 .. 9, left, right, up, down
+GLYPHS = tuple(tuple(art.split()) for art in (
+    "..####.. .##..##. .##..##. .##..##. .##..##. .##..##. ..####.. ........",
+    "...##... ..###... ...##... ...##... ...##... ...##... .######. ........",
+    "..####.. .##..##. .....##. ....##.. ...##... ..##.... .######. ........",
+    ".#####.. .....##. .....##. ..####.. .....##. .....##. .#####.. ........",
+    "....##.. ...###.. ..####.. .##.##.. .######. ....##.. ....##.. ........",
+    ".######. .##..... .#####.. .....##. .....##. .##..##. ..####.. ........",
+    "..####.. .##..... .##..... .#####.. .##..##. .##..##. ..####.. ........",
+    ".######. .....##. ....##.. ...##... ..##.... ..##.... ..##.... ........",
+    "..####.. .##..##. .##..##. ..####.. .##..##. .##..##. ..####.. ........",
+    "..####.. .##..##. .##..##. ..#####. .....##. .....##. ..####.. ........",
+    "....##.. ...##... ..##.... .##..... ..##.... ...##... ....##.. ........",
+    "..##.... ...##... ....##.. .....##. ....##.. ...##... ..##.... ........",
+    "...##... ..####.. .######. ...##... ...##... ...##... ...##... ........",
+    "...##... ...##... ...##... ...##... .######. ..####.. ...##... ........"))
+# the left half of a spare ship; the right one is its mirror, in another colour
+SHIP = (".......#", "......##", ".....###", "....####", "...#####", "..######", ".###.###", ".#....##")
+# the gauge's label, from line 1 of its row on
+LETTERS = (("######..", "##......", "#####...", "##......", "##......", "##......"),     # F
+           ("##..##..", "##..##..", "##..##..", "##..##..", "##..##..", ".####..."),     # U
+           ("######..", "##......", "#####...", "##......", "##......", "######.."),     # E
+           ("##......", "##......", "##......", "##......", "##......", "######.."))     # L
 
 
 def glyph_row(digit, row):
@@ -54,67 +68,108 @@ def glyph_row(digit, row):
     return [bits >> 2 & 1, bits >> 1 & 1, bits & 1]
 
 
-def speeds(vx, vz, vy):
-    """[(glyph, byte, colour)] of the two speeds."""
-    side = max(abs(vx), abs(vz))
-    across = RED if side > F.LAND_VH else GREEN
-    down = RED if vy < -F.LAND_VY else GREEN
-    out = [(LEFT_GLYPH, HICON_BYTE, across), (RIGHT_GLYPH, HICON_BYTE + 4, across),
-           (UP_GLYPH if vy >= 0 else DOWN_GLYPH, VICON_BYTE, down)]
-    for value, left, colour in ((side >> 3, HSPEED_BYTE, across), (abs(vy) >> 2, VSPEED_BYTE, down)):
-        assert value < 1000
-        out += [(value // 10 ** (2 - i) % 10, left + SCORE_STEP * i, colour) for i in range(3)]
+def hires_char(lines):
+    """8 lines of 8 pixels ('#' set) as a character's bytes."""
+    return tuple(sum(0x80 >> x for x, ch in enumerate(line) if ch == "#") for line in lines)
+
+
+def digit_char(glyph):
+    return hires_char(GLYPHS[glyph])
+
+
+def ship_chars():
+    return hires_char(SHIP), hires_char([line[::-1] for line in SHIP])
+
+
+def square_char(number):
+    """A pad's number: a filled square with the digit left out."""
+    grid = [["."] + ["#"] * 7 for _ in range(7)] + [["."] * 8]
+    for row in range(5):
+        for x, on in enumerate(glyph_row(number, row)):
+            if on:
+                grid[1 + row][3 + x] = "."
+    return hires_char(["".join(line) for line in grid])
+
+
+def letter_char(i):
+    return hires_char(("." * 8,) + LETTERS[i] + ("." * 8,))
+
+
+def bar_char(part):
+    """A cell of the gauge with 1 .. 4 of its pixel pairs lit."""
+    line = "#" * (2 * part) + "." * (8 - 2 * part)
+    return hires_char(["." * 8] + [line] * 6 + ["." * 8])
+
+
+# characters redrawn in X64 IDE (mega/ide_import.py): {the bytes generated here: the drawn ones}.
+# A character keeps its place everywhere; only what it shows changes.
+EDITS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "chars_edit.json")
+DRAWN = {}
+if os.path.exists(EDITS):
+    with open(EDITS, encoding="utf-8") as _f:
+        DRAWN = {tuple(old): tuple(new) for old, new in json.load(_f)}
+
+
+def drawn(char):
+    return DRAWN.get(char, char)
+
+
+def all_chars():
+    """Every character the text can show."""
+    out = {BLANK}
+    out.update(digit_char(d) for d in range(len(GLYPHS)))
+    out.update(ship_chars())
+    out.update(square_char(n) for n in range(1, 10))
+    out.update(letter_char(i) for i in range(len(LETTERS)))
+    out.update(bar_char(k) for k in range(1, 5))
     return out
 
 
-def gauge(img, fuel):
-    """The fuel gauge into the picture's last rows."""
-    def byte(x, y, colour):
-        img[FUEL_TOP + y][2 * x:2 * x + 2] = [colour] * 2
-
-    n = fuel >> 7 or int(fuel > 0)              # a last drop still shows
-    high = fuel >> 8
-    colour = GREEN if high >= HALF_HI else YELLOW if high >= QUARTER_HI else RED
-    for i in range(BAR_BYTES):
-        for y in range(*BAR_ROWS):
-            byte(BAR_BYTE + i, y, colour if i < n else DGREY)
-    for i in range(4):
-        for row in range(5):
-            for x, on in enumerate(glyph_row(14 + i, row)):
-                byte(LABEL_BYTE + SCORE_STEP * i + x, 1 + 2 * row, WHITE if on else BLACK)
-                byte(LABEL_BYTE + SCORE_STEP * i + x, 2 + 2 * row, WHITE if on else BLACK)
+def speeds(vx, vz, vy):
+    """[(glyph, column, colour)] of the two speeds."""
+    side = max(abs(vx), abs(vz))
+    across = RED if side > F.LAND_VH else GREEN
+    down = RED if vy < -F.LAND_VY else GREEN
+    out = [(LEFT_GLYPH, SIDE_COL, across), (RIGHT_GLYPH, SIDE_COL + 1, across),
+           (UP_GLYPH if vy >= 0 else DOWN_GLYPH, VERT_COL, down)]
+    for value, col, colour in ((side >> 3, SIDE_COL + 2, across), (abs(vy) >> 2, VERT_COL + 1, down)):
+        assert value < 1000
+        out += [(value // 10 ** (2 - i) % 10, col + i, colour) for i in range(3)]
+    return out
 
 
-def hud(img, visited, target, lives, score, vx=0, vz=0, vy=0, fuel=F.FUEL_MAX):
-    """The bar and the gauge into the picture."""
-    gauge(img, fuel)
-    def byte(x, y, colour):
-        img[HUD_TOP + y][2 * x:2 * x + 2] = [colour] * 2
-
-    for i in range(LIVES):
-        for y, line in enumerate(SHIP):
-            for x, ch in enumerate(line):
-                img[HUD_TOP + SHIP_TOP + y][2 * (LIFE_BYTE + LIFE_STEP * i) + x] = \
-                    {"w": WHITE, "g": GREY}.get(ch, BLACK) if i < lives else BLACK
+def hud_cells(visited, target, lives, score, vx=0, vz=0, vy=0, fuel=F.FUEL_MAX):
+    """[(character, colour RAM)] of the three text rows."""
+    cells = [(BLANK, WHITE)] * (TEXT_W * TEXT_ROWS)
+    left, right = ship_chars()
+    for i in range(lives):
+        cells[LIFE_COL + 2 * i] = (left, WHITE)
+        cells[LIFE_COL + 2 * i + 1] = (right, SHADE)
     for n in range(9):
-        left = SQUARE_BYTE + SQUARE_STEP * n
-        fill = GREEN if visited >> n & 1 else RED
-        for y in range(12):
-            for x in range(SQUARE_W):
-                frame = n == target and (y in (0, 11) or x in (0, SQUARE_W - 1))
-                byte(left + x, y, WHITE if frame else fill)
-        for row in range(5):
-            for x, on in enumerate(glyph_row(n + 1, row)):
-                if on:
-                    byte(left + 2 + x, 1 + 2 * row, WHITE)
-                    byte(left + 2 + x, 2 + 2 * row, WHITE)
-    glyphs = [(score // 10 ** (SCORE_DIGITS - 1 - i) % 10, SCORE_BYTE + SCORE_STEP * i, WHITE)
-              for i in range(SCORE_DIGITS)]
-    for glyph, left, colour in glyphs + speeds(vx, vz, vy):
-        for row in range(5):
-            for x, on in enumerate(glyph_row(glyph, row)):
-                byte(left + x, 1 + 2 * row, colour if on else BLACK)
-                byte(left + x, 2 + 2 * row, colour if on else BLACK)
+        fill = WHITE if n == target else GREEN if visited >> n & 1 else RED
+        cells[SQUARE_COL + 2 * n] = (square_char(n + 1), fill)
+    glyphs = [(score // 10 ** (SCORE_DIGITS - 1 - i) % 10, SCORE_COL + i, WHITE) for i in range(SCORE_DIGITS)]
+    for glyph, col, colour in glyphs + speeds(vx, vz, vy):
+        cells[col] = (digit_char(glyph), colour)
+    for i in range(len(LETTERS)):
+        cells[2 * TEXT_W + LABEL_COL + i] = (letter_char(i), WHITE)
+    lit = fuel >> 7 or int(fuel > 0)            # a last drop still shows
+    high = fuel >> 8
+    full = GREEN if high >= HALF_HI else YELLOW if high >= QUARTER_HI else RED
+    for i in range(BAR_CELLS):
+        part = max(0, min(4, lit - 4 * i))
+        cells[2 * TEXT_W + BAR_COL + i] = (bar_char(part or 4), full if part else DGREY)
+    return cells
+
+
+def cells_image(cells):
+    """The text rows as the VIC shows them: 24 lines of 320 colours."""
+    img = [[BLACK] * (8 * TEXT_W) for _ in range(8 * TEXT_ROWS)]
+    for i, (char, colour) in enumerate(cells):
+        row, col = divmod(i, TEXT_W)
+        for y, bits in enumerate(drawn(char)):
+            img[8 * row + y][8 * col:8 * col + 8] = [colour if bits & 0x80 >> x else BLACK for x in range(8)]
+    return img
 
 
 # ------------------------------------------------------------ the number on a pad

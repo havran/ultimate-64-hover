@@ -9,6 +9,10 @@
 ENGFILL = 1             ; 0: the program writes the span lists itself (tri.asm)
 INNER   = 0             ; 1: rows yfull .. yend - 1 get the bytes innl .. 159 - innr drawn whole
 FULLROWS = SCRBOT       ; clear_all leaves the rows from here on to the program
+FULLFROM = 0            ; ... and the rows before this one
+FIRSTROW = 0            ; the buffer's row on the picture's first line (LINES = SCRBOT - FIRSTROW)
+TEXTMODE = 0            ; 1: the VIC's text above and under the picture, the picture in the window
+PICREG  = $d020         ;    (the program sets it to $d021 and makes the screen)
         .endweak
 zmin    = $24           ; phase 2: the bytes a row's spans reach
 zmax    = $25
@@ -20,6 +24,9 @@ vic_init
         lda #0
         sta $d020
         sta $d015
+.if TEXTMODE
+        sta $d021
+.fi
         lda #<irq
         sta $fffe
         lda #>irq
@@ -37,9 +44,9 @@ clear_all
         lda #0
         sta p0
         tay
-        lda #BUF
+        lda #BUF + FULLFROM
         sta p0 + 1
-        ldx #FULLROWS
+        ldx #FULLROWS - FULLFROM
         tya
 -       sta (p0),y
         iny
@@ -368,6 +375,11 @@ irq     pha
         sta $01
         lda black               ; no bar while the interrupt waits for the picture's first line
         sta $d020
+.if TEXTMODE
+        sta $d021
+        lda #$18 | (TOPLINE & 7)        ; no bad line while the interrupt locks: no line above the
+        sta $d011                       ; picture matches the picture's first one
+.fi
         inc vbl
         lda #0
         sta klcnt
@@ -378,7 +390,7 @@ irq     pha
         clc
         adc #<slide
         sta kvec
-        lda #BUF
+        lda #BUF + FIRSTROW
         jsr setrow
 
         ; lock to the raster to the cycle (hires.asm)
@@ -431,7 +443,20 @@ fbgap    #longdelay LINECYC - 5
         bne fbgap                ; 3
         .cerror (>fbgap) != (>*), "the gap under the fuel bar crosses a page"
 .else
+.if TEXTMODE
+        ; A bad line stops the CPU for a moment, which would shift the rows. None happens if the
+        ; vertical scroll never matches the line: the interrupt moves it away as it starts, here,
+        ; on the line before the picture, and at the end of every picture line it is set two lines
+        ; ahead. The VIC then shows idle graphics ($3fff = 0: the background), and the text goes on
+        ; where it stopped, on the first line under the picture that ends in 3 (mod 8).
+        .cerror (TOPLINE & 7) == 4 || (TOPLINE & 7) == 5, "the scroll values do not fit"
+        .cerror ((TOPLINE + LINES - 1) & 7) == 3 || ((TOPLINE + LINES) & 7) == 4, "the scroll values do not fit"
+        lda #$1c
+        sta $d011
+        #longdelay LINECYC + X0WAIT - 6
+.else
         #longdelay LINECYC + X0WAIT
+.fi
 .fi
         jmp (kvec)
 
@@ -467,9 +492,9 @@ line
         .else
         ldx zbuf + b / 4        ; 3
         .fi
-        stx $d020               ; 4     left pixel
+        stx PICREG              ; 4     left pixel
         lda hinib,x             ; 4
-        sta $d020               ; 4     right pixel
+        sta PICREG              ; 4     right pixel
         .next
 line_end
         .cerror line_end - line != 40 * 47, "the code of a line changed its size"
@@ -477,11 +502,17 @@ line_end
         stx $d020               ; 4
         inc klcnt               ; 5
         lda klcnt               ; 3
+.if TEXTMODE
+        and #7                  ; 2     half a turn away from the lines to come
+        eor #$1c                ; 2
+        sta $d011               ; 4
+        lda klcnt               ; 3     (LINEWAIT is this much shorter)
+.fi
         cmp #LINES              ; 2
         bne +                   ; 3
         jmp kdone
 +       clc                     ; 2
-        adc #BUF                ; 2
+        adc #BUF + FIRSTROW     ; 2
         .for b = 0, b < 160, b += 1
         .if b & 3
         sta line + (b / 4) * 47 + 11 + ((b & 3) - 1) * 12 + 2
@@ -499,6 +530,12 @@ copy2
 
 kdone   lda #1                  ; only now: see ships.asm
         sta $d019
+.if TEXTMODE
+        lda black
+        sta $d021
+        lda #$1b                ; bad lines again: the next text row starts on the next line
+        sta $d011
+.fi
         lda barnow
         sta $d020
         pla

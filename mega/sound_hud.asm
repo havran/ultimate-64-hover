@@ -1,7 +1,5 @@
-; The rest of the sound (spec: mega/sound.py), in two more blocks of 96 bytes behind the pixels of
-; the bar's rows, as the bar's tables are (land.asm loads them there).
+; The rest of the sound (spec: mega/sound.py).
 
-        .logical HUDTAB + 4 * 256
 ; voice 3: the tune from the byte snd_at of tunes (255: none), three bytes a note
 snd_tune
         ldx snd_at
@@ -39,11 +37,7 @@ snd_at   .byte 255
 snd_left .byte 0
 snd_ctrl .byte 0
 snd_beep .byte 0
-        .cerror * > HUDTAB + 4 * 256 + 96, "the tunes' player does not fit its block"
-        .fill HUDTAB + 4 * 256 + 96 - *, 0
-        .here
 
-        .logical HUDTAB + 5 * 256
 ; voice 2: beeps, low over the ground too fast, or with little fuel left
 snd_warn
         inc snd_beep
@@ -86,6 +80,3 @@ won     lda #$41
 wquiet  lda #$40
         sta $d40b
         rts
-        .cerror * > HUDTAB + 5 * 256 + 96, "the warnings do not fit their block"
-        .fill HUDTAB + 5 * 256 + 96 - *, 0
-        .here

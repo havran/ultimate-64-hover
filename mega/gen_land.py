@@ -111,44 +111,47 @@ def main():
     craft = ramps.index("craft") * 16
     out.append("CRAFT_BLACK = %d" % craft)
     low.append(bytes_block("c_litpat", [craft + max(3, R.SHADE[i]) for i in range(256)]))
-    low.append(bytes_block("c_recip", [SH.recip(z) for z in range(-64, 64)]))
+    out.append(bytes_block("c_recip", [SH.recip(z) for z in range(-64, 64)]))
     out.append(bytes_block("c_dir", [255 if d is None else d for d in SH.DIRECTIONS]))
     out.append(bytes_block("noisetab", G.WD.NOISE))
     game = G.GM
     start = G.start()
     roof, land = ramps.index("roof") * 16 + 6, ramps.index("land") * 16 + 6
-    for name, value in (("HUD_TOP", game.HUD_TOP), ("HUD_H", game.HUD_H), ("FUEL_TOP", game.FUEL_TOP),
-                        ("GK_YELLOW", game.YELLOW), ("GK_DGREY", game.DGREY), ("GK_LABEL_BYTE", game.LABEL_BYTE),
-                        ("GK_BAR_BYTE", game.BAR_BYTE), ("GK_BAR_BYTES", game.BAR_BYTES),
-                        ("GK_BAR_TOP", game.BAR_ROWS[0]), ("GK_BAR_END", game.BAR_ROWS[1]),
-                        ("GK_HALF", game.HALF_HI), ("GK_QUARTER", game.QUARTER_HI), ("GK_LIVES", game.LIVES), ("GK_BONUS", game.BONUS),
-                        ("GK_BONUS_TICKS", game.BONUS_TICKS), ("GK_WIN", game.WIN_TICKS), ("GK_TARGET0", start["target"]),
-                        ("GK_RED", game.RED), ("GK_GREEN", game.GREEN), ("GK_WHITE", game.WHITE),
-                        ("GK_SHIP_TOP", game.SHIP_TOP), ("SQUARE_W", game.SQUARE_W),
-                        ("HICON_BYTE", game.HICON_BYTE), ("HSPEED_BYTE", game.HSPEED_BYTE),
-                        ("VICON_BYTE", game.VICON_BYTE), ("VSPEED_BYTE", game.VSPEED_BYTE),
-                        ("SCORE_BYTE", game.SCORE_BYTE),
-                        ("DIGIT_RED", roof), ("DIGIT_GREEN", land)):
+    for name, value in (("HUD_H", game.HUD_H), ("GK_HALF", game.HALF_HI), ("GK_QUARTER", game.QUARTER_HI),
+                        ("GK_LIVES", game.LIVES), ("GK_BONUS", game.BONUS), ("GK_BONUS_TICKS", game.BONUS_TICKS),
+                        ("GK_WIN", game.WIN_TICKS), ("GK_TARGET0", start["target"]), ("GK_WHITE", game.WHITE),
+                        ("GK_RED", game.RED), ("GK_GREEN", game.GREEN), ("GK_YELLOW", game.YELLOW),
+                        ("GK_DGREY", game.DGREY), ("GK_SHADE", game.SHADE), ("GK_TEXT", game.TEXT_W * game.TEXT_ROWS),
+                        ("GK_LIFE_COL", game.LIFE_COL), ("GK_SIDE_COL", game.SIDE_COL),
+                        ("GK_SQUARE_COL", game.SQUARE_COL), ("GK_VERT_COL", game.VERT_COL),
+                        ("GK_SCORE_COL", game.SCORE_COL),
+                        ("GK_LABEL_AT", 2 * game.TEXT_W + game.LABEL_COL),
+                        ("GK_BAR_AT", 2 * game.TEXT_W + game.BAR_COL), ("GK_BAR_CELLS", game.BAR_CELLS),
+                        ("GK_LEFT", game.LEFT_GLYPH), ("GK_RIGHT", game.RIGHT_GLYPH), ("GK_UP", game.UP_GLYPH),
+                        ("GK_DOWN", game.DOWN_GLYPH), ("DIGIT_RED", roof), ("DIGIT_GREEN", land)):
         out.append("%s = %d" % (name, value))
     assert game.NONE == 255 and game.WIN_TICKS < 256 and len(G.PADS) == 9 and game.SCORE_DIGITS == 4
-    assert game.HUD_TOP == 0 and game.FUEL_TOP + 12 == G.H and game.HUD_H + G.RADAR_D <= game.FUEL_TOP
-    assert len(game.SHIP) == 8 and game.BAR_BYTES == 128
-    hud = [[], [], []]                                      # loaded behind the bar's rows: 96 bytes each
-    hud[0].append(("font", [sum(bit << (7 - x) for x, bit in enumerate(game.glyph_row(d, row)))
-                                    for d in range(len(game.FONT)) for row in range(5)]))
-    colour = {".": 0, "w": game.WHITE, "g": game.GREY}
-    hud[2].append(("shipimg", [colour[line[x]] | colour[line[x + 1]] << 4
-                               for line in game.SHIP for x in range(0, 12, 2)]))
-    hud[1].append(("lifecol", [game.LIFE_BYTE + game.LIFE_STEP * i for i in range(3)]))
-    hud[1].append(("sqcol", [game.SQUARE_BYTE + game.SQUARE_STEP * i for i in range(9)]))
+    assert G.RADAR_Y == game.HUD_H and game.BAR_CELLS * 8 == F.FUEL_MAX >> 6
+    # the character set: the blank is character $ff (its last byte, $3fff, is what the VIC shows where
+    # it has no row), the others lie right under it
+    chars = sorted(game.all_chars() - {game.BLANK}) + [game.BLANK]
+    code = {char: 256 - len(chars) + i for i, char in enumerate(chars)}
+    write("land_font.inc", ["HUD_CHARS = %d" % len(chars)] + ["        .byte %s" % ", ".join(map(str, game.drawn(c))) for c in chars])
+    out.append("GK_BLANK = %d" % code[game.BLANK])
+    out.append(bytes_block("gd", [code[game.digit_char(d)] for d in range(len(game.GLYPHS))]))
+    out.append(bytes_block("gship", [code[c] for c in game.ship_chars()]))
+    out.append(bytes_block("gsq", [code[game.square_char(n)] for n in range(1, 10)]))
+    out.append(bytes_block("gfuel", [code[game.letter_char(i)] for i in range(len(game.LETTERS))]))
+    out.append(bytes_block("gbar", [0] + [code[game.bar_char(k)] for k in range(1, 5)]))
+    hud = [[]]                                              # tables of the game
     spawns = [[(base + ((p[k] - G.PADS[0][k]) << 8)) & (G.POS_MASK >> 8) for p in G.PADS]
               for base, k in ((F.STARTX, 0), (F.STARTZ, 1))]
     for axis, values in zip("xz", spawns):
         for byte in range(3):
-            hud[1].append(("spawn_%s%d" % (axis, byte), [v >> 8 * byte & 255 for v in values]))
-    hud[1].append(("spawn_alt", [p[2] + F.GEAR for p in G.PADS]))
+            hud[0].append(("spawn_%s%d" % (axis, byte), [v >> 8 * byte & 255 for v in values]))
+    hud[0].append(("spawn_alt", [p[2] + F.GEAR for p in G.PADS]))
     rects = [game.digit_rects(n) for n in range(1, 10)]
-    hud[1].append(("rect_first", [sum(len(r) for r in rects[:n]) for n in range(10)]))
+    hud[0].append(("rect_first", [sum(len(r) for r in rects[:n]) for n in range(10)]))
     snd = G.SD                                              # the sound (mega/sound.py)
     hud.append([("tunes", snd.DATA)])
     for name in snd.TUNES:
@@ -156,16 +159,7 @@ def main():
     for name, value in (("HOVER", snd.ENGINE_HOVER), ("SIDE", snd.ENGINE_SIDE), ("WARN_HEIGHT", snd.WARN_HEIGHT),
                         ("WARN_FH", snd.WARN_FH), ("FUEL_LOW", snd.FUEL_LOW_HI), ("FUEL_FH", snd.FUEL_FH)):
         out.append("SK_%s = %d" % (name, value))
-    lines = []
-    for k, tables in enumerate(hud):
-        at = 0
-        for name, values in tables:
-            lines.append("%s = HUDTAB + %d" % (name, 256 * k + at))
-            lines.append("        .byte %s" % ", ".join(map(str, values)))
-            at += len(values)
-        assert at <= 96, (k, at)
-        lines.append("        .fill %d, 0" % (96 - at))
-    open(os.path.join(HERE, "land_hud.inc"), "w", newline="\n").write("\n".join(lines) + "\n")
+    write("land_hud.inc", [bytes_block(name, list(values)) for tables in hud for name, values in tables])
     high = [bytes_block(name, [r[k] for digit in rects for r in digit])    # loaded to $ff60
             for k, name in enumerate(("rect_x0", "rect_x1", "rect_z0", "rect_z1"))]
     open(os.path.join(HERE, "land_rects.inc"), "w", newline="\n").write("\n".join(high) + "\n")
@@ -181,16 +175,7 @@ def main():
                ("obj_kinds", [3 * k - 2 for band in objects.KINDS for k in band])],
               [("obj_col", [ramps.index(ramp) * 16 + level for sp in kinds
                             for ramp, level in (sp["walls"] or (("land", 0),) * 3) + sp["roofs"]])]]
-    lines = []                                              # blocks 8 and 9 behind the gauge's rows
-    for k, block in enumerate(tables, 8):
-        at = 0
-        for name, values in block:
-            lines.append("%s = HUDTAB + %d" % (name, 256 * k + at))
-            lines.append("        .byte %s" % ", ".join(map(str, values)))
-            at += len(values)
-        assert at <= 96, (k, at)
-        lines.append("        .fill %d, 0" % (96 - at))
-    open(os.path.join(HERE, "land_obj.inc"), "w", newline="\n").write("\n".join(lines) + "\n")
+    write("land_obj.inc", [bytes_block(name, list(values)) for block in tables for name, values in block])
     assert G.WD.TOP + max(sp["wall"] + sp["roof"] for sp in kinds) + F.GEAR < 256
     cells = [G.WD.pad_cell(p) for p in G.PADS]
     for name, values in (("pad_xl", [p[0] & 255 for p in G.PADS]), ("pad_xh", [p[0] >> 8 for p in G.PADS]),
@@ -200,7 +185,10 @@ def main():
         out.append(bytes_block(name, list(values)))
     assert len(G.RADAR_DOTS) == 3
     write("land.inc", out)
-    write("land_low.inc", low)
+    by_name = {block.split()[0]: block for block in low}
+    screen = "textscreen\n        .fill 128, %d" % code[game.BLANK]      # the VIC's text screen at $0400
+    write("land_low.inc", [screen] + [by_name.pop(name) for name in ("pidtab", "sintab", "fract", "c_litpat")])
+    assert not by_name
 
     squares = [i * i // 4 for i in range(512)]
     negsq = [(i - 255) * (i - 255) // 4 for i in range(512)]

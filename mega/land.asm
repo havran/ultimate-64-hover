@@ -13,7 +13,7 @@
 ; Memory: code and tables $0801-$3fff, the picture $4000-$cfff, under the I/O the world's window $d000, the exhaust $d200 and the drawing code $d278
 ; (RAM under the I/O: $01 = $34 while drawing; the world itself is in the REU, which the program
 ; needs), slope table $e000, multiply and 1/z tables $f000-$faff,
-; the last two of those pages are the span patterns, extents $fd00-$ff5f, row counts $0200, more tables $0400-$07ff (the screen is off).
+; the last two of those pages are the span patterns, extents $fd00-$ff5f, row counts $0200, the text screen $0400-$047f and more tables $0480-$07ff, the characters up to $3fff.
 
         .weak
 TEST    = 0
@@ -24,9 +24,12 @@ TURBO   = $8f
 XBIG    = 1             ; poly16.asm: x is 16 bit
 SCRW    = 320
 SCRBOT  = 144
-CLIPTOP = HUD_H          ; the landscape lies between the bar (mission.asm) ...
-CLIPBOT = FUEL_TOP       ; ... and the fuel gauge
-FULLROWS = FUEL_TOP      ; whose rows' span bytes hold tables and code
+CLIPTOP = HUD_H         ; nothing is drawn above this row: the buffer's rows up there are not
+CLIPBOT = SCRBOT        ; shown, and code and tables lie in their pages, so clear_all clears the
+FULLFROM = HUD_H        ; rows from here on only, and the picture starts with this one
+FIRSTROW = HUD_H
+TEXTMODE = 1            ; the bar and the gauge are the VIC's text around the picture (engine.asm)
+PICREG  = $d021
 QTAB    = $e000
 OCCLUDE = 0
 FLY     = 1             ; flight.asm; craft_math.asm: fire does not mask a direction
@@ -37,11 +40,11 @@ SHOWFPS = 0
 JOY     = 1
 CRAFT   = 1
 
-LINES   = SCRBOT
-TOPLINE = 59
+LINES   = SCRBOT - FIRSTROW
+TOPLINE = 67
 LINECYC = 3969
 X0WAIT  = 1036
-LINEWAIT = 502
+LINEWAIT = 502 - 11     ; less the write of $d011 in every line (engine.asm)
 BUF     = $40
 
 klcnt   = $10           ; engine.asm, as in wide.asm
@@ -580,7 +583,15 @@ scrxlo  .fill NCRAFT + C_NVERT, 0
 scrxhi  = hole_d
         .cerror scrxhi + NCRAFT + C_NVERT > hinib, "scrxhi does not fit its hole"
 
+        .cerror * > $4000 - 8 * HUD_CHARS, "the code runs into the character set"
+        .fill $4000 - 8 * HUD_CHARS - *, 0
+        .include "land_font.inc"        ; the VIC's characters, up to $3fff
+; from here on in the pages of the landscape's top rows
         .include "land.inc"
+        .include "land_hud.inc"         ; the game's tables
+        .include "sound_hud.asm"
+        .include "land_obj.inc"         ; the objects' tables
+        .cerror * > (BUF + HUD_H) * 256, "the program runs into the landscape's rows"
 
 low_load                        ; these load into the picture: copied before it is cleared
         .logical $0400
@@ -680,28 +691,12 @@ rects_end
         .cerror * > $fffa, "the rectangles run into the vectors"
         .here
 
-; the bar's tables and part of the sound: blocks of 96 bytes behind the pixels of its first rows
-HUDTAB  = (BUF + FUEL_TOP) * 256 + 160
-HUDBLOCKS = 10
-hud_load
-        .include "land_hud.inc"         ; blocks 0 .. 3
-        .include "sound_hud.asm"        ; blocks 4 and 5
-        .include "gauge_hud.asm"        ; blocks 6 and 7
-        .include "land_obj.inc"         ; blocks 8 and 9: the objects' tables
-
 copy_rects
         ldx #rects_end - RECTS
 -       lda rects_load - 1,x
         sta RECTS - 1,x
         dex
         bne -
-        ldx #95
--       .for hb = 0, hb < HUDBLOCKS, hb += 1
-        lda hud_load + hb * 96,x
-        sta HUDTAB + hb * 256,x
-        .next
-        dex
-        bpl -
         lda #0                  ; the SID: silent, the voices' envelopes and the volume
         sta $d404
         sta $d40b
@@ -719,13 +714,40 @@ copy_rects
         sta $d414
         lda #$0f
         sta $d418
-        ldx #160                ; the pixels of the bar's rows
-        lda #0
--       .for hy = FUEL_TOP, hy < SCRBOT, hy += 1
-        sta (BUF + hy) * 256 - 1,x
-        .next
+        ; the text around the picture: the digits of the score, the gauge's label and the craft's
+        ; left halves white, their right halves grey, every other cell black until mission.asm
+        ldx #0
+        txa
+-       sta COLOUR,x
+        sta COLOUR + $100,x
+        sta COLOUR + $200,x
+        sta COLOUR + $300,x
+        inx
+        bne -
+        ldx #GK_TEXT
+        lda #GK_WHITE
+-       sta COLOUR - 1,x
         dex
         bne -
+        ldx #2 * (GK_LIVES - 1)
+        lda #GK_SHADE
+-       sta COLOUR + GK_LIFE_COL + 1,x
+        dex
+        dex
+        bpl -
+        lda #0
+        sta $d021
+        lda $dd02               ; VIC bank 0
+        ora #3
+        sta $dd02
+        lda $dd00
+        ora #3
+        sta $dd00
+        lda #$1e                ; the screen at $0400, the characters at $3800
+        sta $d018
+        lda #$c8                ; 40 columns, hires
+        sta $d016
+        lda #$1b                ; text, 25 rows, display on
+        sta $d011
         rts
         .cerror * > $d000, "the program loads into the I/O"
-        .cerror low_load > BUF * 256, "code and tables overlap the picture"

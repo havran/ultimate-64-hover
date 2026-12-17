@@ -4,12 +4,10 @@
 ;   game_tick     one tick's clock; carry set if it started a new game
 ;   game_again    after a crash: back on the pad last stood on, or a new game with no life left
 ;   game_arrive   the craft stands on a pad
-;   hud_update    the bar under the landscape into the picture: what changes now and then when it
+;   hud_update    the bar and the gauge into the text screen: what changes now and then when it
 ;                 did, the two speeds every time
 ;   pad_find      which pad's number is in view (part of draw_land)
 ;   pad_row       after a row of tiles: the number, if this is the pad's nearest row
-;
-; The bar's rows lie under CLIPBOT: nothing else draws there, so it is written only on a change.
 
 game_new
         lda #1
@@ -126,116 +124,76 @@ game_arrive
         sta m_dirty
 adone   rts
 
-; ------------------------------------------------------------ the bar
+; ------------------------------------------------------------ the text around the picture
+; The game's own characters (spec: hud_cells in mega/mission.py): the screen's rows 0 and 1 are the
+; bar, row 2 the gauge. The colours that never change are set once (land.asm, copy_rects).
+SCREEN  = $0400                 ; the first 128 bytes of the tables' page hold the three rows
+COLOUR  = $d800
+
 hud_update
-        lda #0
-        sta wptr
-        jsr fuel_gauge          ; (gauge_hud.asm)
+        jsr fuel_gauge
         lda m_dirty
         bne +
         jmp hud_speed
 +       lda #0
         sta m_dirty
-        jsr fuel_label
+        ldx #3                  ; "FUEL"
+-       lda gfuel,x
+        sta SCREEN + GK_LABEL_AT,x
+        dex
+        bpl -
 
-        ldx #2                  ; the craft left
-hlife   stx hn
-        lda lifecol,x
-        sta hucol
-        lda #0
-        sta hsrc
-        lda #GK_SHIP_TOP
-        sta hrownum
--       ldy hucol
-        ldx hsrc
-        lda #6
-        sta hcount
--       lda hn
-        cmp m_lives
-        lda #0
-        bcs +
-        lda shipimg,x
-+       jsr hput
-        inx
-        iny
-        dec hcount
-        bne -
-        stx hsrc
-        inc hrownum
-        lda hrownum
-        cmp #GK_SHIP_TOP + 8
-        bne --
-        ldx hn
+        ldx #GK_LIVES - 1       ; the craft left, two characters each
+        ldy #2 * (GK_LIVES - 1)
+hlife   cpx m_lives
+        bcc hship
+        lda #GK_BLANK
+        sta SCREEN + GK_LIFE_COL,y
+        sta SCREEN + GK_LIFE_COL + 1,y
+        bne hlnext
+hship   lda gship
+        sta SCREEN + GK_LIFE_COL,y
+        lda gship + 1
+        sta SCREEN + GK_LIFE_COL + 1,y
+hlnext  dey
+        dey
         dex
         bpl hlife
 
-        ldx #NPADS - 1          ; the nine numbers
-hsquare stx hn
-        lda m_visited           ; red, or green once visited
+        ldx #NPADS - 1          ; the nine numbers, a character in every other cell
+hsquare lda m_visited           ; red, green once visited, white the target
         and bitlo,x
-        bne +
+        bne hsgreen
         lda m_visited + 1
         and bithi,x
-        bne +
-        lda #GK_RED * $11
-        bne ++
-+       lda #GK_GREEN * $11
-+       sta hbg
-        lda sqcol,x
-        sta hucol
-        lda #11
-        sta hrownum
-hsrow   ldy hucol
-        ldx #SQUARE_W - 1
-hsbyte  lda hn                  ; the target has a frame
-        cmp m_target
-        bne hsfill
-        cpx #0
-        beq hswhite
-        cpx #SQUARE_W - 1
-        beq hswhite
-        lda hrownum
-        beq hswhite
-        cmp #11
-        beq hswhite
-hsfill  lda hbg
+        bne hsgreen
+        lda #GK_RED
         .byte $2c               ; bit: skip the next instruction
-hswhite lda #GK_WHITE * $11
-        jsr hput
-        iny
-        dex
-        bpl hsbyte
-        dec hrownum
-        bpl hsrow
-        inc hucol
-        inc hucol
-        lda #GK_WHITE * $11
-        sta hfg
-        ldx hn
-        inx                     ; the digit
+hsgreen lda #GK_GREEN
+        cpx m_target
+        bne +
+        lda #GK_WHITE
++       sta hbits
         txa
-        jsr glyph
-        ldx hn
+        asl a
+        tay                     ; its column
+        lda gsq,x
+        sta SCREEN + GK_SQUARE_COL,y
+        lda hbits
+        sta COLOUR + GK_SQUARE_COL,y
         dex
         bpl hsquare
 
-        lda #0                  ; the score, four digits
-        sta hbg
-        lda #GK_WHITE * $11
-        sta hfg
-        lda m_score
+        lda m_score             ; the score, four digits
         sta hsrc
         lda m_score + 1
         sta hcount
-        lda #SCORE_BYTE
-        sta hucol
+        ldy #GK_SCORE_COL
         ldx #0
         jsr hnum
 
 ; the speeds: green while the craft may land with them
 hud_speed
-        lda #0
-        sta hbg
         ldx #f_vz - f_vel       ; the faster one sideways
         jsr habs
         lda hsrc
@@ -258,83 +216,82 @@ hud_speed
         lda #>F_LANDVH
         sbc hcount
         jsr hcolour
+        ldx #4
+-       sta COLOUR + GK_SIDE_COL,x
+        dex
+        bpl -
         ldx #3
 -       lsr hcount
         ror hsrc
         dex
         bne -
-        lda #HICON_BYTE
-        sta hucol
-        lda #10                 ; "<>"
-        jsr glyph
-        lda #HICON_BYTE + 4
-        sta hucol
-        lda #11
-        jsr glyph
-        lda #HSPEED_BYTE
-        sta hucol
+        lda gd + GK_LEFT        ; "<>"
+        sta SCREEN + GK_SIDE_COL
+        lda gd + GK_RIGHT
+        sta SCREEN + GK_SIDE_COL + 1
+        ldy #GK_SIDE_COL + 2
         ldx #1
         jsr hnum
 
         ldx #f_vy - f_vel
         jsr habs
-        ldy #12                 ; up
+        ldy #GK_UP
         sec                     ; (rising is never too fast)
         lda f_vy + 1
         bpl +
-        iny                     ; down
+        ldy #GK_DOWN
         lda #<F_LANDVY
         cmp hsrc
         lda #>F_LANDVY
         sbc hcount
 +       sty hn
         jsr hcolour
+        ldx #3
+-       sta COLOUR + GK_VERT_COL,x
+        dex
+        bpl -
+        ldx hn
+        lda gd,x
+        sta SCREEN + GK_VERT_COL
         lsr hcount
         ror hsrc
         lsr hcount
         ror hsrc
-        lda #VICON_BYTE
-        sta hucol
-        lda hn
-        jsr glyph
-        lda #VSPEED_BYTE
-        sta hucol
+        ldy #GK_VERT_COL + 1
         ldx #1
 
-; the number in hsrc / hcount from the power of ten X on, from column hucol on
+; the number in hsrc / hcount from the power of ten X on, from the bar's column Y on
 hnum    stx hn
         lda #255
-        sta hrownum             ; the digit
--       inc hrownum
+        sta hdig                ; the digit
+-       inc hdig
         ldx hn
         sec
         lda hsrc
         sbc pow_lo,x
-        tay
+        sta hbits
         lda hcount
         sbc pow_hi,x
         bcc +
         sta hcount
-        sty hsrc
+        lda hbits
+        sta hsrc
         bcs -
-+       lda hrownum
-        jsr glyph
-        lda hucol
-        clc
-        adc #4
-        sta hucol
++       ldx hdig
+        lda gd,x
+        sta SCREEN,y
+        iny
         ldx hn
         inx
         cpx #4
         bne hnum
         rts
 
-; hfg = green with the carry set, else red
-hcolour lda #GK_GREEN * $11
+; A = green with the carry set, else red
+hcolour lda #GK_GREEN
         bcs +
-        lda #GK_RED * $11
-+       sta hfg
-        rts
+        lda #GK_RED
++       rts
 
 ; hsrc / hcount = |velocity at f_vel + X|
 habs    lda f_vel,x
@@ -351,48 +308,49 @@ habs    lda f_vel,x
         sta hcount
 +       rts
 
-; glyph A at byte column hucol, rows 1 .. 10, hfg on hbg
-glyph   sta hdig
+; the gauge: a cell for every 512 of fuel, the last one in quarters (a last drop still shows)
+fuel_gauge
+        lda f_fuel
         asl a
-        asl a
-        clc
-        adc hdig
-        sta hdig                ; its first row in the font
+        lda f_fuel + 1
+        rol a                   ; fuel >> 7: 0 .. 128 quarter cells
+        bne gset
+        lda f_fuel
+        ora f_fuel + 1
+        beq gset
         lda #1
-        sta hrownum
-        lda #5
-        sta hleft
-grow1   ldx hdig
-        lda font,x
-        sta hbits
-        ldy hucol
-        ldx #3
-gcol    lda hbg
-        asl hbits
-        bcc +
-        lda hfg
-+       jsr hput
-        inc hrownum
-        jsr hput
-        dec hrownum
-        iny
+gset    tay
+        and #3
+        sta hbits               ; the quarters of the last cell
+        tya
+        lsr a
+        lsr a
+        sta hdig                ; the whole cells
+        lda #GK_GREEN
+        ldy f_fuel + 1
+        cpy #GK_HALF
+        bcs +
+        lda #GK_YELLOW
+        cpy #GK_QUARTER
+        bcs +
+        lda #GK_RED
++       sta hgcol
+        ldx #GK_BAR_CELLS - 1
+gloop   ldy #4                  ; the pixel pairs lit in this cell
+        cpx hdig
+        bcc gfull
+        bne gnone
+        ldy hbits
+        bne gfull               ; a part of a cell
+        ldy #4
+gnone   lda #GK_DGREY           ; an empty cell: all of it, dark
+        bne gput
+gfull   lda hgcol
+gput    sta COLOUR + GK_BAR_AT,x
+        lda gbar,y
+        sta SCREEN + GK_BAR_AT,x
         dex
-        bne gcol
-        inc hrownum
-        inc hrownum
-        inc hdig
-        dec hleft
-        bne grow1
-        rts
-
-; byte A at column Y of the bar's row hrownum; keeps A, X, Y
-hput    pha
-        lda hrownum
-        clc
-        adc hpage
-        sta wptr + 1
-        pla
-        sta (wptr),y
+        bpl gloop
         rts
 
 bitlo   .byte 1, 2, 4, 8, 16, 32, 64, 128, 0
@@ -651,16 +609,11 @@ m_win     .byte 0
 m_dirty   .byte 1
 
 hn      .byte 0
-hucol    .byte 0
 hsrc    .byte 0
-hrownum .byte 0
 hcount  .byte 0
-hbg     .byte 0
 hdig    .byte 0
-hleft   .byte 0
 hbits   .byte 0
-hfg     .byte 0
-hpage   .byte BUF + HUD_TOP      ; the page of the row hput's hrownum counts from
+hgcol    .byte 0
 hmax    .word 0
 
 dg_row  .byte 255

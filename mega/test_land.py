@@ -3,11 +3,14 @@
     python mega\\test_land.py            all checks
     python mega\\test_land.py --quick
 
-1. single pictures: random places, camera heights, headings and tilts, every byte;
+1. single pictures: random places, camera heights, headings and tilts, every byte of the picture
+   and every pixel of the text around it, as the VIC would show the screen, the colour RAM and the
+   characters; the tables that lie in the buffer's unshown rows stay as they were;
 2. flights: the joystick (joyinj) over many pictures, the buffer after each, with the cycles of
    the two phases;
-3. the whole program with a fake raster: every picture shown must be a complete one and the display
-   must never fall into clearing and filling.
+3. the whole program with a fake raster: every picture shown must be a complete one, the display
+   must never fall into clearing and filling, and the VIC must get no chance of a bad line while the
+   picture is written (it would stop the CPU and shift the rows).
 The display itself is engine.asm, checked by test_wide.py. The height map lies under the I/O:
 the harness banks $d000-$dfff by $01.
 """
@@ -25,11 +28,18 @@ import gen_land  # noqa: E402
 import ref_land as G  # noqa: E402
 
 L, SH = G.L, G.SH
-LINE, TOPLINE = 3969, 59
+LINE, TOPLINE = 3969, 67
+FIRSTROW = G.GM.HUD_H               # the rows above are not shown: code and tables lie in their pages
+LINES = G.H - FIRSTROW
 IRQLINE = TOPLINE - 7
+TEXT_ROWS_AT = (51, 59)             # the bar's two text rows start here (bad lines as usual)
+TEXT_ABOVE_END = 60                 # from here to the gauge's row no bad line
+TEXT_BELOW = 203                    # the gauge's text starts here: four lines under the picture
 # what one display leaves of a PAL frame
-FREE = LINE * (312 - (TOPLINE + G.H + 1 - IRQLINE))
-FIRST_PIXEL = (59, 1062)            # raster line and cycle of the picture's first write
+FREE = LINE * (312 - (TOPLINE + LINES + 1 - IRQLINE))
+FIRST_PIXEL = (67, 1062)            # raster line and cycle of the picture's first write
+# a bad line can begin anywhere in these cycles of a raster line (cycle 0 here is about the VIC's first)
+BADLINE_FROM, BADLINE_TO = 600, 3600
 UP, DOWN, LEFT, RIGHT, FIRE = 1, 2, 4, 8, 16
 
 
@@ -109,6 +119,9 @@ def machine_of(prg, labels):
 def build():
     machine = machine_of(*assemble("land_test", TEST=1))
     machine.run_to(machine.labels["main_loop"], 100_000_000)      # the world into the REU takes a while
+    # the characters and the tables behind them (up to the sound's code, which keeps variables)
+    low, high = 0x4000 - 8 * machine.labels["HUD_CHARS"], machine.labels["snd_tune"]
+    machine.constant = (low, high, machine.mem[low:high])
     return machine
 
 
@@ -118,7 +131,7 @@ def buffer(machine):
 
 
 def compare(got, want, what):
-    for y in range(G.H):
+    for y in range(FIRSTROW, G.H):
         if got[y] != want[y]:
             bad = [k for k in range(G.W // 2) if got[y][k] != want[y][k]]
             raise AssertionError("%s: row %d differs in %d bytes from %d, got %s want %s"
@@ -128,6 +141,23 @@ def compare(got, want, what):
 
 def expected(state, stats=None):
     return G.H_buffer(G.picture(state, stats=stats))
+
+
+def check_text(machine, state, what):
+    """The text rows as the VIC shows them: the screen at $0400, the colour RAM, the characters."""
+    mem, io = machine.mem, machine.mem.io
+    assert (io[0x16] & 0x1F, io[0x18] & 0xFE) == (0x08, 0x1E), "%s: the VIC is not set for the text" % what
+    cells = []
+    for i in range(G.GM.TEXT_W * G.GM.TEXT_ROWS):
+        at = 0x3800 + 8 * mem[0x400 + i]
+        cells.append((tuple(mem[at:at + 8]), io[0x800 + i] & 15))
+    got, want = G.GM.cells_image(cells), G.hud_image(state)
+    bad = [(y, x) for y in range(len(want)) for x in range(len(want[0])) if got[y][x] != want[y][x]]
+    assert not bad, "%s: the text differs in %d pixels, first at %s: got %d want %d" \
+        % (what, len(bad), bad[0], got[bad[0][0]][bad[0][1]], want[bad[0][0]][bad[0][1]])
+    assert mem[0x3FFF] == 0, "%s: the VIC's idle byte" % what
+    constant = machine.constant
+    assert mem[constant[0]:constant[1]] == constant[2], "%s: a table in the buffer's top rows changed" % what
 
 
 FIELDS = (("camx", 2), ("camz", 2), ("f_xh", 1), ("f_zh", 1), ("f_pad", 1), ("m_visited", 2), ("m_target", 1), ("m_lives", 1), ("m_score", 2), ("m_bonus", 1), ("m_sub", 1), ("m_win", 1), ("snd_mode", 1), ("snd_vis", 2), ("snd_at", 1), ("snd_left", 1), ("snd_ctrl", 1), ("snd_beep", 1), ("f_xfrac", 1), ("f_zfrac", 1), ("f_alt", 2), ("f_vx", 2), ("f_vz", 2),
@@ -281,6 +311,7 @@ def poses(count):
         check_state(machine, want, "pose %d %s joy %d" % (n, state, joy))
         check_windows(machine, "pose %d" % n)
         compare(buffer(machine), expected(want), "pose %d %s" % (n, want))
+        check_text(machine, want, "pose %d %s" % (n, want))
         seen[MODES[want["mode"]]] = seen.get(MODES[want["mode"]], 0) + 1
     print("poses: %d pictures and states exact (%s)" % (count, ", ".join("%s %d" % kv for kv in sorted(seen.items()))))
 
@@ -328,6 +359,7 @@ def flight(pictures, seed, kind="random"):
         for i, k in enumerate("xz"):
             tiles[i].add(state[k] >> 16)
         compare(buffer(machine), expected(state, stats), "flight %s %d picture %d %s" % (kind, seed, n, state))
+        check_text(machine, state, "flight %s %d picture %d %s" % (kind, seed, n, state))
         records = max(records, stats["records"])
         if state["mode"] != before:
             key = {G.F.FLYING: "took off", G.F.LANDED: "landed", G.F.CRASHED: "crashed"}[state["mode"]]
@@ -359,6 +391,7 @@ def mission():
         check_state(machine, state, "mission picture %d" % count[0])
         tunes.update(name for name, at in G.SD.START.items() if state["snd"]["at"] == at + 3)
         compare(buffer(machine), expected(state), "mission picture %d %s" % (count[0], state))
+        check_text(machine, state, "mission picture %d %s" % (count[0], state))
 
     def over(i, height):
         nonlocal state
@@ -411,6 +444,22 @@ def mission():
     print("mission: every tune heard; three crashes, then a new game; %d pictures and states exact, phase 1 max %d" % (count[0], worst[0]))
 
 
+def check_badlines(before, writes):
+    """The writes of $d011 in one display: no bad line can happen from the bar's text to the gauge's
+    (so none in the picture or in the gaps around it), and the gauge's first line is one. Returns
+    what $d011 is left at. (The writes' lines count on over the frames: the first interrupt after the
+    start is taken late, and waits for the next frame's picture.)"""
+    frame = writes[-1][0] // 312 * 312
+    for line in TEXT_ROWS_AT + tuple(range(TEXT_ABOVE_END, TEXT_BELOW + 1)):
+        seen = {([before] + [v for at, c, v in writes if (at, c) < (frame + line, BADLINE_FROM)])[-1]}
+        seen |= {v for at, c, v in writes if at == frame + line and BADLINE_FROM <= c < BADLINE_TO}
+        if line < TEXT_BELOW and line not in TEXT_ROWS_AT:
+            assert all(v & 7 != line & 7 for v in seen), "line %d can be a bad line: $d011 %s" % (line, seen)
+        else:
+            assert seen == {0x1B}, "no text row starts at line %d: $d011 %s" % (line, seen)
+    return writes[-1][2]
+
+
 def whole_program(pictures, phase, joy):
     """The real build flown with a held joystick, the display interrupt cutting into it."""
     prg, labels = assemble("land")
@@ -418,14 +467,15 @@ def whole_program(pictures, phase, joy):
     mem, mpu = machine.mem, machine.mpu
     machine.run_to(labels["booted"], 100_000_000)        # the start-up (the world into the REU)
     mpu.processorCycles = 0
-    want = {bytes(v for row in [[0] * G.W for _ in range(G.H)] for v in row): -1}
+    want = {bytes(G.W * LINES): -1}
     state = G.start()
     for n in range(pictures):
         state = G.advance(state, joy)
-        want[bytes(v for row in G.picture(state) for v in row)] = n
+        want[bytes(v for row in G.picture(state)[FIRSTROW:] for v in row)] = n
     flag, inside, writes, shown, last = False, False, [], [], phase
     drawing, longest, cut, held = None, 0, 0, False
     videoframes = 2 * pictures
+    scroll, scrolls = 0x1B, []          # $d011 as the program left it, and every write of the display's
     while len(shown) < videoframes:
         now = mpu.processorCycles // LINE + phase
         while last < now:
@@ -461,7 +511,10 @@ def whole_program(pictures, phase, joy):
                 mem[0xD011] = 0x0B | (line >= 256) << 7
         if op == 0x8D and (mem[pc + 1] | mem[pc + 2] << 8) == 0xD019 and mpu.a & 1:
             flag = False
-        if inside and op in (0x8D, 0x8E) and (mem[pc + 1] | mem[pc + 2] << 8) == 0xD020:
+        if inside and op == 0x8D and (mem[pc + 1] | mem[pc + 2] << 8) == 0xD011:
+            stamp = mpu.processorCycles + 3
+            scrolls.append((stamp // LINE + phase, stamp % LINE, mpu.a))     # the line not wrapped
+        if inside and op in (0x8D, 0x8E) and (mem[pc + 1] | mem[pc + 2] << 8) == 0xD021:
             writes.append((mpu.a if op == 0x8D else mpu.x) & 15)
             stamps.append(((mpu.processorCycles // LINE + phase) % 312, mpu.processorCycles % LINE))
         mpu.step()
@@ -469,7 +522,10 @@ def whole_program(pictures, phase, joy):
             inside = False
             picture = 1                         # black, the picture, black
             assert stamps[picture] == FIRST_PIXEL, "the picture has moved to %s" % (stamps[picture],)
-            got = bytes(v for i, v in enumerate(writes[picture:-1]) if i % (G.W + 1) != G.W)
+            got = bytes(writes[picture:-1])
+            assert len(got) == G.W * LINES, "the display wrote %d pixels" % len(got)
+            scroll = check_badlines(scroll, scrolls)
+            scrolls = []
             assert got in want, "video frame %d shows no complete picture of the flight" % len(shown)
             shown.append(want[got])
     empty = shown.count(-1)

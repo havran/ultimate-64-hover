@@ -32,7 +32,7 @@ Tested on one Ultimate 64-II only (firmware 3.15a, 64 MHz, PAL).
 - The joystick turns and tilts the craft, and a tilted craft drifts that way. **Fire** is the
   engine and burns fuel.
 - The radar's dots point to the nearest pad not visited yet. The nine numbers in the bar at the
-  top show which pads are done.
+  top show which pads are done (green) and which are not (red); the next one is framed.
 - Land on a pad, gently and nearly level; anything else is a crash. The two speeds in the bar are
   green when they are low enough to touch down.
 - Standing on a pad fills the tank. The fuel gauge is at the bottom.
@@ -40,11 +40,14 @@ Tested on one Ultimate 64-II only (firmware 3.15a, 64 MHz, PAL).
 
 ## How it works
 
-**Picture.** 320 x 144 pixels, each in any of the 16 colours, and no video mode or sprite of the
-VIC-II: the display is off and the CPU writes the border colour register in step with the raster
-beam, one raster line a row. This is what the 64 MHz turbo is for. There is one picture buffer
-(`$4000-$cfff`, a page a row: 160 bytes of pixels, two pixels a byte, then up to 32 span
-records). The game shows 25 pictures a second.
+**Picture.** 320 x 132 pixels, each in any of the 16 colours, and no bitmap mode or sprite of the
+VIC-II: the CPU writes the background colour register in step with the raster beam, one raster
+line a row. This is what the 64 MHz turbo is for. The bar above the picture and the fuel gauge
+under it are ordinary VIC text in the game's own characters (34 hires characters, redrawable in X64 IDE);
+while the picture runs, `$d011` is rewritten every line so that no bad line stops the CPU. There is
+one picture buffer (`$4000-$cfff`, a page a row: 160 bytes of pixels, two pixels a byte, then up to
+32 span records). Nothing in the landscape reaches its top 12 rows, so they are not shown and hold
+code and tables. The game shows 25 pictures a second.
 
 **Rendering** happens between two displays, in two phases:
 
@@ -66,7 +69,7 @@ colours, and the craft crashes into them.
 **Craft.** A flat shaded model of polygons in the same picture, hidden by nearer land; its exhaust
 is particles. The physics (thrust, gravity, drag) runs at 50 steps a second.
 
-**Around the view.** The bar (lives, speeds, pads, score) on top, the fuel gauge at the bottom, a
+**Around the view.** The bar (lives, speeds, pads, score) above, the fuel gauge below, a
 radar in the top left corner copied straight from the REU, and three SID voices: engine, warnings
 and tunes.
 
@@ -83,9 +86,10 @@ and the assembler version has to match it pixel for pixel.
 | `world.asm` | world, radar | `world.py` |
 | `objects.asm` | trees, houses, towers, rocks | `objects.py` |
 | `flight.asm`, `plume.asm` | physics, exhaust | `ref_land.py` |
-| `mission.asm`, `gauge_hud.asm` | pads, score, bar, fuel gauge | `mission.py` |
+| `mission.asm` | pads, score, bar, fuel gauge | `mission.py` |
 | `sound.asm`, `sound_hud.asm` | sound | `sound.py` |
-| `gen_land.py` | tables and maps (`land*.inc`) | |
+| `gen_land.py` | tables, maps and characters (`land*.inc`) | |
+| `gen_ide.py`, `ide_import.py` | the characters to X64 IDE (`art/hud.web64proj`) and back | |
 
 The game also uses `lib/`, `craft_math.asm`, `gen_data.py` and `ref/lander*.py` from the earlier
 stages. The other programs in `mega/` (`proto`, `hires`, `shires`, `wide`, `ships`) are the

@@ -5,8 +5,8 @@ How `mega/land.asm` is checked, and what has been measured. Back to the [main RE
 ## The reference tests
 
 `mega/ref_land.py` is the specification. `mega/test_land.py` runs the assembled program in the
-py65 6502 emulator and compares it with the reference: every byte of the picture, the state of the
-game and the SID registers.
+py65 6502 emulator and compares it with the reference: every byte of the picture, every pixel of the text
+around it (worked out from the screen, the colour RAM and the characters), the state of the game and the SID registers.
 
 ```
 python mega/test_land.py --quick     # a few minutes
@@ -22,27 +22,27 @@ It checks:
 2. flights with a scripted joystick (take off, landing, crash, random, a long tour), with the
    cycles of the two rendering phases;
 3. the game: all nine pads, the score, three crashes and a new game, every tune;
-4. the whole program with a fake raster: every picture shown is complete, and the display never
-   falls into clearing and filling.
+4. the whole program with a fake raster: every picture shown is complete, the display never
+   falls into clearing and filling, and no line of the picture can become a bad line.
 
 ## Measured
 
-Objects in three sizes (commit `888d2c5`). **py65** figures are CPU cycles without the time of the
-REU transfers.
+The version with a picture of 132 rows, the bar and the fuel gauge as the VIC's text around it.
+**py65** figures are CPU cycles without the time of the REU transfers.
 
 | what | value | how |
 |---|---|---|
-| gap between two displays | about 635 000 cycles | py65 |
-| phase 1 (world, edges, span lists), largest | 598 219 | py65, quick test |
-| phase 2 (clear and fill), largest | 450 175 | py65, a random flight of the full test |
+| gap between two displays | about 683 000 cycles | py65 |
+| phase 1 (world, edges, span lists), largest | 628 722 | py65, densest object views |
+| phase 2 (clear and fill), largest | 421 390 | py65, a random flight of the full test |
 | most spans in a row | 30 of 32 | py65 |
-| pictures a second | 25.1, none late | Ultimate 64-II, firmware 3.15a, PAL, 64 MHz |
+| pictures a second | 25.2, none late (the start state, 5 s) | Ultimate 64-II, firmware 3.15a, PAL, 64 MHz |
 
 The densest object views and tall objects right in front of the camera were also compared with the
 reference pixel for pixel (one-off scripts, not in the repository).
 
-On the real machine only the start picture of this version was compared with the reference, and
-it was identical. Not tried: NTSC, 48 MHz boards, other firmware.
+On the real machine only the start picture and text of this version were compared with the
+reference (read from its memory), and they were identical. Not tried: NTSC, 48 MHz boards, other firmware.
 
 ## On the Ultimate
 
