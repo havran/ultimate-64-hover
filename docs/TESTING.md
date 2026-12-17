@@ -11,6 +11,8 @@ around it (worked out from the screen, the colour RAM and the characters), the s
 ```
 python mega/test_land.py --quick     # a few minutes
 python mega/test_land.py             # everything, much longer
+python mega/test_land.py --ntsc      # ... with the machine in NTSC (lines of 65 cycles, 263 of them)
+python mega/test_start.py            # the start screen, on a model of raster, timer, turbo, REU
 ```
 
 Needed: Python 3, `pip install py65`, and 64tass as `tools/64tass/64tass.exe`. The test assembles
@@ -44,12 +46,18 @@ The densest object views and tall objects right in front of the camera were also
 reference pixel for pixel (one-off scripts, not in the repository).
 
 On the real machine the pictures of this version were not compared with the reference, and the
-buttons were pressed by writing into its memory. Not tried: NTSC, 48 MHz boards, other firmware.
+buttons were pressed by writing into its memory. Not tried: 48 MHz boards, other firmware.
+
+With the start screen and NTSC (real Ultimate 64-II, measured): PAL and NTSC are recognised; NTSC
+runs 29.9 pictures a second at 59.8 video frames. The turbo is not there for the first 2.5 s after a
+program starts (the CPU runs at 1 MHz), which the start screen waits out. Switching the machine from
+NTSC back to PAL over the network left its clock at NTSC's rate (52 frames a second).
 
 ## On the Ultimate
 
 ```
 python mega/run.py land           # build, upload, run, measure pictures a second
+python mega/run.py land go        # ... and past the start screen (else it waits for SPACE)
 python mega/run.py joy up e fire  # hold directions, the engine (E), the guns; "joy" alone lets go
 ```
 

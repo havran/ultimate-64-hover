@@ -43,7 +43,7 @@ CRAFT   = 1
 
 LINES   = SCRBOT - FIRSTROW
 TOPLINE = 67
-LINECYC = 3969
+LINECYC = 3969          ; a raster line of PAL, 63 cycles of 63 CPU cycles; NTSC's 65: start.asm
 X0WAIT  = 1036
 LINEWAIT = 502 - 11     ; less the write of $d011 in every line (engine.asm)
 BUF     = $40
@@ -158,8 +158,11 @@ main_loop
         sta barnow
         sta $d020
 .fi
-        jsr step                ; a picture is two video frames: two ticks of the world
-        jsr step
+        lda wticks              ; ticks of the world: two a picture (PAL's two video frames);
+        sta tleft               ; in NTSC as many as keep 50 a second
+-       jsr step
+        dec tleft
+        bne -
         jsr sound
         lda #$34                ; RAM everywhere: the height map is under the I/O
         sta $01
@@ -185,7 +188,10 @@ wait    lda vbl
         beq publish
         inc late                ; a picture that was not ready in time
 publish lda vbl
-        sta lastvbl
+        ldx ntsc
+        beq +
+        jsr ntsc_ticks
++       sta lastvbl
 .fi
 phase2
 .if !TEST
@@ -576,6 +582,36 @@ c_vb    .byte 0
 c_vc    .byte 0
 
 face_index .fill 4, 0
+
+ntsc    .byte 0         ; 1: the machine's video is NTSC (start.asm)
+wticks  .byte 2         ; ticks of the world in the next picture
+tickacc .byte 0         ; NTSC: sixths of a tick left over
+tleft   .byte 0
+
+; NTSC's frames come 60 a second, the world runs at 50 ticks a second as in PAL: five sixths of a
+; tick a video frame. A = vbl (kept); the picture took vbl - lastvbl frames.
+ntsc_ticks
+        pha
+        sec
+        sbc lastvbl
+        cmp #4
+        bcc +
+        lda #3                  ; (the first picture: no time to catch up)
++       sta wticks
+        asl a
+        asl a
+        adc wticks              ; 5 a frame
+        adc tickacc
+        ldx #255
+        sec
+-       inx
+        sbc #6
+        bcs -
+        adc #6
+        sta tickacc
+        stx wticks
+        pla
+        rts
 scrylo  = $0300                 ; (kept out of the program: it is written before it is read)
         .cerror NCRAFT + C_NVERT + 4 > 256, "scrylo does not fit its page"
 
@@ -624,6 +660,10 @@ TRIPAGES = (scryhi - TRI + 255) / 256
 start_up
         lda #$2f                ; CPU port direction, as the KERNAL leaves it
         sta $00
+.if !TEST
+        jsr check_machine       ; the start screen (start.asm)
+        jsr set_timing
+.fi
         jsr copy_data           ; before the picture is cleared: they load there
         jsr qtab_init
         jsr reu_init
@@ -751,4 +791,6 @@ copy_rects
         lda #$1b                ; text, 25 rows, display on
         sta $d011
         rts
+
+        .include "start.asm"
         .cerror * > $d000, "the program loads into the I/O"

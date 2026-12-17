@@ -28,15 +28,17 @@ import gen_land  # noqa: E402
 import ref_land as G  # noqa: E402
 
 L, SH = G.L, G.SH
-LINE, TOPLINE = 3969, 67
+NTSC = "--ntsc" in sys.argv         # the machine in NTSC: lines of 65 cycles, 263 of them
+LINE, TOPLINE = (65 if NTSC else 63) * 63, 67
+FRAME = 263 if NTSC else 312        # raster lines of a video frame
 FIRSTROW = G.GM.HUD_H               # the rows above are not shown: code and tables lie in their pages
 LINES = G.H - FIRSTROW
 IRQLINE = TOPLINE - 7
 TEXT_ROWS_AT = (51, 59)             # the bar's two text rows start here (bad lines as usual)
 TEXT_ABOVE_END = 60                 # from here to the gauge's row no bad line
 TEXT_BELOW = 203                    # the gauge's text starts here: four lines under the picture
-# what one display leaves of a PAL frame
-FREE = LINE * (312 - (TOPLINE + LINES + 1 - IRQLINE))
+# what one display leaves of a frame
+FREE = LINE * (FRAME - (TOPLINE + LINES + 1 - IRQLINE))
 FIRST_PIXEL = (67, 1062)            # raster line and cycle of the picture's first write
 # a bad line can begin anywhere in these cycles of a raster line (cycle 0 here is about the VIC's first)
 BADLINE_FROM, BADLINE_TO = 600, 3600
@@ -525,7 +527,7 @@ def check_badlines(before, writes):
     (so none in the picture or in the gaps around it), and the gauge's first line is one. Returns
     what $d011 is left at. (The writes' lines count on over the frames: the first interrupt after the
     start is taken late, and waits for the next frame's picture.)"""
-    frame = writes[-1][0] // 312 * 312
+    frame = writes[-1][0] // FRAME * FRAME
     for line in TEXT_ROWS_AT + tuple(range(TEXT_ABOVE_END, TEXT_BELOW + 1)):
         seen = {([before] + [v for at, c, v in writes if (at, c) < (frame + line, BADLINE_FROM)])[-1]}
         seen |= {v for at, c, v in writes if at == frame + line and BADLINE_FROM <= c < BADLINE_TO}
@@ -541,13 +543,13 @@ def whole_program(pictures, phase, joy):
     prg, labels = assemble("land")
     machine = machine_of(prg, labels)
     mem, mpu = machine.mem, machine.mpu
+    mem[labels["check_machine"]] = 0x60                  # the start screen: test_start.py
+    mem[labels["ntsc"]] = int(NTSC)
     machine.run_to(labels["booted"], 100_000_000)        # the start-up (the world into the REU)
     mpu.processorCycles = 0
     want = {bytes(G.W * LINES): -1}
     state = G.start()
-    for n in range(pictures):
-        state = G.advance(state, joy)
-        want[bytes(v for row in G.picture(state)[FIRSTROW:] for v in row)] = n
+    ticks = []                                           # of the world, picture by picture
     flag, inside, writes, shown, last = False, False, [], [], phase
     drawing, longest, cut, held = None, 0, 0, False
     videoframes = 2 * pictures
@@ -556,9 +558,9 @@ def whole_program(pictures, phase, joy):
         now = mpu.processorCycles // LINE + phase
         while last < now:
             last += 1
-            if last % 312 == IRQLINE:
+            if last % FRAME == IRQLINE:
                 flag = True
-        assert now < phase + 312 * (videoframes + 8), "no picture any more: shown %s" % shown
+        assert now < phase + FRAME * (videoframes + 8), "no picture any more: shown %s" % shown
         # the VIC's registers are there whatever $01 shows: read them past the banking
         if flag and not mpu.p & 4 and mem.io[0x01A] & 1 and not inside:
             for byte in (mpu.pc >> 8, mpu.pc & 0xFF, mpu.p & ~0x10 & 0xFF):
@@ -571,8 +573,13 @@ def whole_program(pictures, phase, joy):
             cut += drawing is not None
         pc = mpu.pc
         if not inside:
-            if pc == labels["main_loop"] and not held:
-                mem[labels["joyinj"]], held = ~joy & 0xFF, True
+            if pc == labels["main_loop"]:
+                if not held:
+                    mem[labels["joyinj"]], held = ~joy & 0xFF, True
+                if len(ticks) < pictures:       # the picture that starts here: what it should show
+                    ticks.append(mem[labels["wticks"]])
+                    state = G.advance(state, joy, ticks[-1])
+                    want[bytes(v for row in G.picture(state)[FIRSTROW:] for v in row)] = len(ticks) - 1
             if pc == labels["phase2"] and drawing is None:
                 drawing = mpu.processorCycles
             elif pc == labels["frame_done"] and drawing is not None:
@@ -580,7 +587,7 @@ def whole_program(pictures, phase, joy):
         op = mem[pc]
         if op in (0xCC, 0xAD):
             at = mem[pc + 1] | mem[pc + 2] << 8
-            line = ((mpu.processorCycles + 3) // LINE + phase) % 312
+            line = ((mpu.processorCycles + 3) // LINE + phase) % FRAME
             if at == 0xD012:
                 mem[0xD012] = line & 0xFF
             elif at == 0xD011:
@@ -592,7 +599,7 @@ def whole_program(pictures, phase, joy):
             scrolls.append((stamp // LINE + phase, stamp % LINE, mpu.a))     # the line not wrapped
         if inside and op in (0x8D, 0x8E) and (mem[pc + 1] | mem[pc + 2] << 8) == 0xD021:
             writes.append((mpu.a if op == 0x8D else mpu.x) & 15)
-            stamps.append(((mpu.processorCycles // LINE + phase) % 312, mpu.processorCycles % LINE))
+            stamps.append(((mpu.processorCycles // LINE + phase) % FRAME, mpu.processorCycles % LINE))
         mpu.step()
         if inside and op == 0x40:
             inside = False
@@ -610,7 +617,15 @@ def whole_program(pictures, phase, joy):
     print("whole program, raster from line %d: %s" % (phase, shown))
     print("    longest clear and fill %d cycles; the display fell into it %d times; video frames a picture %s"
           % (longest, cut, sorted(set(runs[1:-1]))))
-    assert cut == 0 and seen == sorted(seen) and set(runs[1:-1]) == {2}, (cut, runs)
+    # (NTSC's frame is shorter: a heavy picture may take three of them)
+    assert cut == 0 and seen == sorted(seen) and set(runs[1:-1]) <= ({2, 3} if NTSC else {2}), (cut, runs)
+    # the world's speed: two ticks a picture in PAL, five sixths of a tick a video frame in NTSC
+    print("    ticks of the world, picture by picture: %s" % ticks)
+    if NTSC:
+        assert runs[1:-1] == [2] * len(runs[1:-1])
+        assert abs(sum(ticks[2:]) - len(ticks[2:]) * 2 * 5 / 6) < 1, ticks
+    else:
+        assert set(ticks) == {2}, ticks
 
 
 def main():

@@ -16,16 +16,21 @@ sounds and world are this project's own.
 
 You need:
 
-- A C64 Ultimate or Ultimate 64 Elite II with **64 MHz turbo**, in **PAL** mode. It will not
-  run on a stock C64 or in an emulator, and most likely not on a 48 MHz board.
+- A C64 Ultimate or Ultimate 64 Elite II with **64 MHz turbo**, in **PAL** or **NTSC** mode.
+  It will not run on a stock C64 or in an emulator, and not on a 48 MHz board.
 - **Turbo Control** set to `U64 Turbo Registers` (the game then sets the speed itself).
 - **RAM Expansion Unit** enabled.
 - A joystick in **port 2**.
 
-Copy the file to the Ultimate (USB or FTP) and choose **Run**. The game does not check these
-settings: if one is missing you get a broken or black screen.
+Copy the file to the Ultimate (USB or FTP) and choose **Run**. A start screen lists what it
+found (PAL or NTSC, the model, turbo, REU), one line a second, says what to switch on if
+something is missing, and waits for **SPACE**. The turbo shows a few seconds after the program
+starts; the screen waits for it.
 
-Tested on one Ultimate 64-II only (firmware 3.15a, 64 MHz, PAL).
+PAL: 25 pictures a second. NTSC: 30, with the game at the same speed (there a video frame gets
+five sixths of a tick of the world).
+
+Tested on one Ultimate 64-II only (firmware 3.15a, 64 MHz, PAL and NTSC).
 
 ## Controls
 
@@ -97,6 +102,7 @@ and the assembler version has to match it pixel for pixel.
 | `objects.asm` | trees, houses, towers, rocks | `objects.py` |
 | `flight.asm`, `plume.asm` | physics, exhaust | `ref_land.py` |
 | `mission.asm` | pads, score, bar, fuel gauge | `mission.py` |
+| `start.asm` | the start screen: what the machine is; the display's waits for NTSC | `test_start.py` |
 | `sound.asm`, `sound_hud.asm` | sound | `sound.py` |
 | `gen_land.py` | tables, maps and characters (`land*.inc`) | |
 | `gen_ide.py`, `ide_import.py` | the characters to X64 IDE (`art/hud.web64proj`) and back | |

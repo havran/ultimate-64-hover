@@ -438,10 +438,11 @@ def tick(state, joy):
     return s
 
 
-def advance(state, joy):
-    """The state after one picture with the joystick bits joy (1 = pressed)."""
+def advance(state, joy, ticks=TICKS):
+    """The state after one picture with the joystick bits joy (1 = pressed). ticks: of the world in
+    this picture (TICKS in PAL; NTSC's pictures come faster and get five sixths of a tick a frame)."""
     snd = state["snd"]
-    for _ in range(TICKS):
+    for _ in range(ticks):
         state = tick(state, joy)
     height = (state["alt"] >> 8) - (F.floor_height(state) + F.GEAR)
     return dict(state, snd=SD.sound(snd, state, height))

@@ -6,6 +6,7 @@
     python mega\\run.py ships                build the 3D scene (ships.asm), run it, measure frames a second
     python mega\\run.py bars 6 2             wide: timing bar, colour of phase 1 and of phase 2 (bars 0 0: off)
     python mega\\run.py land                 build the landscape with the craft (land.asm), run, measure
+    python mega\\run.py land go              ... and past its start screen (PAL or NTSC, detected)
     python mega\\run.py joy up right         land: hold these directions (up down left right e fire); joy: let go
     python mega\\run.py wide                 build the 3D scene in 320 x 152 hires, one buffer (wide.asm), run, measure
     python mega\\run.py shires               build the 3D scene in 256 x 152 hires (shires.asm), run, measure
@@ -114,12 +115,16 @@ def wide():
     print("in step with the display: %.1f pictures a second, %.1f video frames a second" % rates())
 
 
-def land():
+def land(go=False):
     sys.path.insert(0, os.path.dirname(HERE))
     import test_land
-    test_land.assemble("land")
+    lb = test_land.assemble("land")[1]
     main([os.path.join(HERE, "land.prg")])
-    time.sleep(1)
+    if not go:
+        print("waiting for SPACE on the start screen (run.py land go: past it from here)")
+        return
+    poke(lb["st_go"], b"\x01")
+    time.sleep(4)
     print("in step with the display: %.1f pictures a second, %.1f video frames a second" % rates())
 
 
@@ -139,7 +144,7 @@ def joy(names):
 
 def main(argv):
     if argv and argv[0] == "land":
-        return land()
+        return land("go" in argv[1:])
     if argv and argv[0] == "joy":
         return joy(argv[1:])
     if argv and argv[0] == "wide":

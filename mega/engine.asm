@@ -350,9 +350,9 @@ FBARN   = 0
         .endweak
 
 longdelay .macro
-        #delay (\1) / 3         ; (the argument is pasted as text)
-        #delay (\1) / 3
-        #delay (\1) - 2 * ((\1) / 3)
+a       #delay (\1) / 3         ; (the argument is pasted as text)
+b       #delay (\1) / 3
+c       #delay (\1) - 2 * ((\1) / 3)
         .endm
 
 ; hole_a .. hole_d: where the page alignment below leaves room, a program may keep variables
@@ -402,18 +402,20 @@ irq     pha
         iny
 -       cpy $d012
         bne -
-        #longdelay LINECYC - 12
+lk1     #longdelay LINECYC - 12         ; (lk*: start.asm adds to the waits for NTSC)
         iny
         cpy $d012
         beq +
         nop
         bit $00
-+       #longdelay LINECYC - 11
++
+lk2     #longdelay LINECYC - 11
         iny
         cpy $d012
         beq +
         bit $00
-+       #longdelay LINECYC - 10
++
+lk3     #longdelay LINECYC - 10
         iny
         cpy $d012
         beq +
@@ -453,7 +455,7 @@ fbgap    #longdelay LINECYC - 5
         .cerror ((TOPLINE + LINES - 1) & 7) == 3 || ((TOPLINE + LINES) & 7) == 4, "the scroll values do not fit"
         lda #$1c
         sta $d011
-        #longdelay LINECYC + X0WAIT - 6
+lkx     #longdelay LINECYC + X0WAIT - 6
 .else
         #longdelay LINECYC + X0WAIT
 .fi
