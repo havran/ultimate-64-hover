@@ -33,6 +33,7 @@ PICREG  = $d021
 QTAB    = $e000
 OCCLUDE = 0
 FLY     = 1             ; flight.asm; craft_math.asm: fire does not mask a direction
+CRAFT_ONE = 1         ; craft_math.asm: a barrel's tip alone (shots.asm)
 ENGFILL = 0             ; engine.asm: its own filler is not used, tri.asm writes the spans
 INNER   = 1             ; engine.asm: do not clear what innl .. innr says will be drawn over
 BOOT    = 0
@@ -385,6 +386,7 @@ snext   txa
         .include "flight.asm"
         .include "world.asm"
         .include "plume.asm"
+        .include "guns.asm"
         .include "objects.asm"
         .include "mission.asm"
         .include "sound.asm"
@@ -467,6 +469,8 @@ cproj   stx c_i
         dex
         bpl cproj
 
+        lda #0                  ; the barrels behind the craft
+        jsr barrels
         lda #0
         sta c_i
 cface   ldx c_i
@@ -545,7 +549,8 @@ cfnext  inc c_i
         cmp #C_NFACE
         beq +
         jmp cface
-+       rts
++       lda #$80                ; and those before it
+        jmp barrels
 
         .include "../lib/math.asm"
 
@@ -572,16 +577,11 @@ c_vc    .byte 0
 
 face_index .fill 4, 0
 scrylo  = $0300                 ; (kept out of the program: it is written before it is read)
-        .cerror NCRAFT + C_NVERT > 256, "scrylo does not fit its page"
+        .cerror NCRAFT + C_NVERT + 4 > 256, "scrylo does not fit its page"
 
 ; variables that need no image lie in the holes of engine.asm's alignment
-c_rx    = hole_a
-c_ry    = c_rx + C_NALL
-c_rz    = c_ry + C_NALL
-        .cerror c_rz + C_NALL > line_wait, "the craft's points do not fit their hole"
-scrxlo  .fill NCRAFT + C_NVERT, 0
-scrxhi  = hole_d
-        .cerror scrxhi + NCRAFT + C_NVERT > hinib, "scrxhi does not fit its hole"
+scrxlo  .fill NCRAFT + C_NVERT + 4, 0
+scrxhi  .fill NCRAFT + C_NVERT + 4, 0
 
         .cerror * > $4000 - 8 * HUD_CHARS, "the code runs into the character set"
         .fill $4000 - 8 * HUD_CHARS - *, 0
@@ -591,6 +591,7 @@ scrxhi  = hole_d
         .include "land_hud.inc"         ; the game's tables
         .include "sound_hud.asm"
         .include "land_obj.inc"         ; the objects' tables
+        .include "shots.asm"            ; the shots: code and data
         .cerror * > (BUF + HUD_H) * 256, "the program runs into the landscape's rows"
 
 low_load                        ; these load into the picture: copied before it is cleared
@@ -616,7 +617,7 @@ tri_load
 scryhi                          ; (no image: it is written before it is read)
         .here
 TRIPAGES = (scryhi - TRI + 255) / 256
-        .cerror scryhi + NCRAFT + C_NVERT > $e000, "the drawing does not fit under the I/O"
+        .cerror scryhi + NCRAFT + C_NVERT + 4 > $e000, "the drawing does not fit under the I/O"
         .cerror TRI + TRIPAGES * 256 > $e000, "the copy of the drawing runs past the I/O"
 
 ; ------------------------------------------------------------ start-up, run once before the picture

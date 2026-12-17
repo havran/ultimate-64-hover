@@ -114,6 +114,19 @@ PL_OX, PL_OY = CX - PL.EX2, PL.DY - SH.CVY      # where the particles' (0, 0) is
 PL_ROOM = 26                # a row with this many spans takes no particle: the craft's still have to fit
 PL_WHITE, PL_YELLOW, PL_DARK = ("craft", 12), ("land", 12), ("craft", 3)
 SPANS = 32                  # a row's list
+# the guns: a barrel on each wing, (base, tip) in the model's units, and what they fire
+BARRELS = [tuple(int(round(c * SH.SCALE)) for c in p)
+           for x in (-44, 44) for p in ((x, 3, 16), (x, 3, 66))]
+BARREL_COLOUR = ("craft", 10)
+# joyval's bits: 16 (L.JOY_FIRE) is the engine, on the E key; the joystick's own button fires
+JOY_SHOT = 32
+SHOTS = 8                   # two a volley, one from each barrel
+SHOT_LIFE = 32              # ticks
+SHOT_COOL = 8               # ticks between two volleys
+SHOT_COLOUR = ("craft", 15)
+SHOT_HALFW = L.TILESX // 2 * L.T        # a shot leaving the drawn tiles is gone
+SHOT_DEAD = (0, 0, 0, 0, 0, 0, 0)       # x, z (tiles 8.8), alt (units 8.8), vx, vz, vy, life
+NO_SHOTS = (SHOT_DEAD,) * SHOTS
 
 
 def pair(ramp, level):
@@ -161,13 +174,17 @@ def craft(cols, below):
     light = [R.dot3(cols[j], R.LIGHT) for j in range(3)]
     rb = min(below, SH.RBMAX)       # seen from no steeper than this: further down it only moves down
     down = (below * SH.R0 >> 7) - (rb * SH.R0 >> 7)
-    pts = []
-    for v in SH.VERTS:
+    pts, depth = [], []
+    for v in SH.VERTS + BARRELS:
         rx, ry, rz = SH.rotate(cols, v)
         r = SH.recip(rz >> 1)
         x = abs(rx) * r >> 8
         assert 0 <= 2 * rb + ry < 256
         pts.append((CX + (-x if rx < 0 else x), CY + ((2 * rb + ry) * r >> 8) + down))
+        depth.append(rz)
+    behind, before = [], []             # a barrel whose base is farther than the centre goes first
+    for i in range(SH.NVERT, SH.NVERT + len(BARRELS), 2):
+        (behind if depth[i] > 0 else before).append((barrel(pts[i], pts[i + 1]),) + BARREL_COLOUR)
     faces = []
     for ids, normal, fixed in SH.FACES:
         p = [pts[i] for i in ids]
@@ -177,7 +194,87 @@ def craft(cols, below):
                 faces.append((p, "glass", GLASS_LEVEL))
             else:
                 faces.append((p, "craft", max(3, R.SHADE[R.dot3(normal, light) & 255])))
-    return faces
+    return behind + faces + before
+
+
+def barrel(base, tip):
+    """A line two pixels thick from base to tip, as a quad running clockwise on screen."""
+    (x0, y0), (x1, y1) = base, tip
+    dx, dy = x1 - x0, y1 - y0
+    if abs(dx) >= abs(dy):              # flat: thick downwards
+        if dx >= 0:
+            return [(x0, y0), (x1, y1), (x1, y1 + 2), (x0, y0 + 2)]
+        return [(x1, y1), (x0, y0), (x0, y0 + 2), (x1, y1 + 2)]
+    if dy > 0:                          # steep: thick to the right
+        return [(x0, y0), (x0 + 2, y0), (x1 + 2, y1), (x1, y1)]
+    return [(x1, y1), (x1 + 2, y1), (x0 + 2, y0), (x0, y0)]
+
+
+def signed16(v):
+    v &= 0xFFFF
+    return v - 65536 if v >= 32768 else v
+
+
+def ground_at(x, z):
+    """Height of the ground at (x, z), tiles 8.8, between the four corners (32 steps a tile)."""
+    ix, iz, fx, fz = x >> 8, z >> 8, (x & 255) >> 3, (z & 255) >> 3
+    h = lambda a, b: L.HMAP[b & L.MASK][a & L.MASK]
+    return SH._lerp(SH._lerp(h(ix, iz), h(ix + 1, iz), fx), SH._lerp(h(ix, iz + 1), h(ix + 1, iz + 1), fx), fz)
+
+
+def shot_steps(s, joy):
+    """One tick of the shots: move them, lose those that hit the ground or leave the tiles drawn,
+    fire the next volley (s: the state after the craft has moved)."""
+    camx, camz = F.cam_x(s), F.cam_z(s)
+    mask = L.MAPN * 256 - 1
+    shots = []
+    for x, z, alt, vx, vz, vy, life in s["shots"]:
+        if life:
+            life -= 1
+        if life:
+            x, z, alt = (x + vx) & mask, (z + vz) & mask, (alt + vy) & 0xFFFF
+            relx = signed16(x - camx) >> 3
+            t = (signed16(z - camz) >> 3) + ((camz & 255) >> 3)
+            if not (-SHOT_HALFW <= relx < SHOT_HALFW and 0 <= t < L.TILESZ * L.T) or ground_at(x, z) >= alt >> 8:
+                life = 0
+        shots.append((x, z, alt, vx, vz, vy, life) if life else SHOT_DEAD)
+    cool = max(0, s["cool"] - 1)
+    if joy & JOY_SHOT and cool == 0 and s["mode"] != F.CRASHED:
+        cols = SH.matrix(s["yaw"], s["tilt"])
+        nx, ny, nz = cols[2]                                    # the nose
+        for tip in (BARRELS[1], BARRELS[3]):
+            free = [i for i, shot in enumerate(shots) if not shot[6]]
+            if not free:
+                break
+            rx, ry, rz = SH.rotate(cols, tip)
+            vx = (nx >> 1) + (SIDE_STEP * s["vx"] >> 8)         # the craft's own speed goes along
+            vz = (nz >> 1) + (SIDE_STEP * s["vz"] >> 8)
+            assert -128 <= vx < 128 and -128 <= vz < 128
+            shots[free[0]] = (((s["x"] >> 8) + rx * 4) & mask,
+                              ((s["z"] >> 8) + SH.SHIPZ * 8 - L.ZNEAR * 8 + rz * 4) & mask,
+                              (s["alt"] - ry * 128) & 0xFFFF, vx, vz, -ny * 16, SHOT_LIFE)
+            cool = SHOT_COOL
+    s["shots"], s["cool"] = tuple(shots), cool
+
+
+def shot_dots(shots, camx, camz, camh):
+    """(row of tiles, x, y) of the shots in sight."""
+    out = []
+    for x, z, alt, _, _, _, life in shots:
+        if not life:
+            continue
+        relx = signed16(x - camx) >> 3
+        relz = signed16(z - camz) >> 3
+        r = L.RECIPZ[L.ZNEAR + relz]
+        off = abs(relx) * r >> 7
+        sx = CX + (-off if relx < 0 else off)
+        dh = camh - (alt >> 8)
+        if dh <= 0:
+            continue
+        sy = CY + (dh * r >> 7)
+        if 0 <= sx <= W - 2 and GM.HUD_H <= sy <= H - 2:
+            out.append(((relz + ((camz & 255) >> 3)) >> 5, sx, sy))
+    return out
 
 
 def particles(plume, below):
@@ -190,7 +287,7 @@ def particles(plume, below):
             yield ([(x, y), (x + 2, y), (x + 2, y + 1), (x, y + 1)],) + colour + (True,)
 
 
-def polygons(camx, camz, camh, yaw, tilt, below, plume=PL.EMPTY, visited=1):
+def polygons(camx, camz, camh, yaw, tilt, below, plume=PL.EMPTY, visited=1, shots=NO_SHOTS):
     """Everything of a picture in drawing order: (points, ramp, level)."""
     sx, sy = corners(camx, camz, camh)
     cols = SH.matrix(yaw, tilt)
@@ -198,6 +295,7 @@ def polygons(camx, camz, camh, yaw, tilt, below, plume=PL.EMPTY, visited=1):
     tx, tz = camx >> 8, camz >> 8
     fz = (camz & 255) * L.T >> 8
     n = L.TILESX + 1
+    dots = shot_dots(shots, camx, camz, camh)
     painted = pad_in_view(camx, camz)
     if painted and painted[2] < row:                # the craft goes over the number
         row = painted[2]
@@ -221,6 +319,9 @@ def polygons(camx, camz, camh, yaw, tilt, below, plume=PL.EMPTY, visited=1):
                     yield pts, ramp, L.fogged(level, q)
         if painted and k == painted[2]:
             yield from pad_number(camx, camz, camh, visited, *painted)
+        for at, x, y in dots:                   # over their row's tiles, under the nearer ones
+            if at == k:
+                yield ([(x, y), (x + 2, y), (x + 2, y + 2), (x, y + 2)],) + SHOT_COLOUR + (True,)
         if k == row:
             for tri in ((0, 1, 2), (0, 2, 3)):
                 yield [shade[i] for i in tri], "craft", 0
@@ -233,7 +334,7 @@ def start():
     return {"x": F.STARTX << 8, "z": F.STARTZ << 8, "alt": F.STARTALT, "vx": 0, "vz": 0, "vy": 0,
             "yaw": 0, "tilt": 0, "mode": F.LANDED, "timer": 0, "fuel": F.FUEL_MAX, "score": 0, "armed": 0,
             "plume": PL.EMPTY, "rng": PL.SEED, "pad": 0, "visited": 1, "lives": GM.LIVES, "score": 0,
-            "bonus": GM.BONUS, "sub": 0, "win": 0, "emit": 0, "snd": SD.start(),
+            "bonus": GM.BONUS, "sub": 0, "win": 0, "emit": 0, "snd": SD.start(), "shots": NO_SHOTS, "cool": 0,
             "target": next_target(craft_cell(F.STARTX & 0x3FFFF, F.STARTZ & 0x3FFFF), 1)}
 
 
@@ -333,6 +434,7 @@ def tick(state, joy):
         s["lives"] -= 1
     if s["mode"] == F.LANDED:
         arrive(s)
+    shot_steps(s, joy)
     return s
 
 
@@ -349,7 +451,7 @@ def picture(state, stats=None):
     """The picture of a state."""
     camh, below = F.view(state)
     return render(F.cam_x(state), F.cam_z(state), camh, state["yaw"], state["tilt"], below=below, stats=stats,
-                  plume=state["plume"], target=state["target"], visited=state["visited"])
+                  plume=state["plume"], target=state["target"], visited=state["visited"], shots=state["shots"])
 
 
 def hud_image(state):
@@ -430,10 +532,10 @@ def radar(img, camx, camz, target=GM.NONE):
 
 
 def render(camx, camz, camh=L.CAMH, yaw=0, tilt=0, below=SH.BELOW, stats=None, plume=PL.EMPTY, target=GM.NONE,
-           visited=1):
+           visited=1, shots=NO_SHOTS):
     img = [[BLACK] * W for _ in range(H)]
     records = [0] * H
-    for pts, ramp, level, *dot in list(polygons(camx, camz, camh, yaw, tilt, below, plume, visited)):
+    for pts, ramp, level, *dot in list(polygons(camx, camz, camh, yaw, tilt, below, plume, visited, shots)):
         colours = pair(ramp, level)
         spans = spans_of(pts)
         for y, left, right in spans:

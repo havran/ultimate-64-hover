@@ -4,6 +4,7 @@
 draw_land
         jsr cam_cells
         jsr craft_setup
+        jsr shots_project
 
         ; corner (TILESX + 1) * row + column (row 0 nearest), in hires pixels:
         ; x = (CX << 7 - (HALFW + fx) * r + column * TILE * r) >> 7, y = CY + ((camh - h) * r >> 7)
@@ -318,6 +319,7 @@ tnext   jsr obj_tile            ; what stands on it
         beq +
         jmp tcoll
 +       jsr pad_row             ; the number painted on a pad
+        jsr shots_row
         lda krow
         cmp c_srow
         bne +

@@ -27,10 +27,20 @@ settings: if one is missing you get a broken or black screen.
 
 Tested on one Ultimate 64-II only (firmware 3.15a, 64 MHz, PAL).
 
+## Controls
+
+| input | what it does |
+|---|---|
+| joystick in port 2, directions | turns the craft that way and tilts it; a tilted craft drifts |
+| joystick **fire** | shoots the two guns on the wings |
+| **E** key | the engine: up, and it burns fuel |
+
+One hand on the joystick, the other on the E key.
+
 ## How to play
 
-- The joystick turns and tilts the craft, and a tilted craft drifts that way. **Fire** is the
-  engine and burns fuel.
+- The shots fly where the nose points, up to eight in the air, so a tilted craft shoots into the
+  ground. They destroy nothing yet.
 - The radar's dots point to the nearest pad not visited yet. The nine numbers in the bar at the
   top show which pads are done (green) and which are not (red); the next one is framed.
 - Land on a pad, gently and nearly level; anything else is a crash. The two speeds in the bar are

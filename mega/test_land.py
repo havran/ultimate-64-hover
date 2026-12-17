@@ -69,6 +69,8 @@ class Banked(list):
         self.io = [0] * 0x1000
         self.reu = bytearray(0x20000)       # 128 KB are used
         self.moved = 0                      # bytes the DMA has carried
+        self.stick = 0xFF                   # joystick 2: a 0 bit pulls its line of port A low
+        self.keys = set()                   # keys down: (column, row) of the matrix
         list.__setitem__(self, 1, 0x37)
 
     def _io(self, a):
@@ -76,7 +78,14 @@ class Banked(list):
         return isinstance(a, int) and 0xD000 <= a < 0xE000 and bank & 3 and bank & 4
 
     def __getitem__(self, a):
-        return self.io[a - 0xD000] if self._io(a) else list.__getitem__(self, a)
+        if not self._io(a):
+            return list.__getitem__(self, a)
+        if a == 0xDC00:
+            return self.io[0xC00] & self.stick
+        if a == 0xDC01:                     # the rows of the keys down in the columns pulled low
+            low = ~(self.io[0xC00] & self.stick)
+            return 0xFF & ~sum(1 << row for row in {r for c, r in self.keys if low >> c & 1})
+        return self.io[a - 0xD000]
 
     def __setitem__(self, a, v):
         if self._io(a):
@@ -161,7 +170,12 @@ def check_text(machine, state, what):
 
 
 FIELDS = (("camx", 2), ("camz", 2), ("f_xh", 1), ("f_zh", 1), ("f_pad", 1), ("m_visited", 2), ("m_target", 1), ("m_lives", 1), ("m_score", 2), ("m_bonus", 1), ("m_sub", 1), ("m_win", 1), ("snd_mode", 1), ("snd_vis", 2), ("snd_at", 1), ("snd_left", 1), ("snd_ctrl", 1), ("snd_beep", 1), ("f_xfrac", 1), ("f_zfrac", 1), ("f_alt", 2), ("f_vx", 2), ("f_vz", 2),
-          ("f_vy", 2), ("c_yaw", 1), ("c_tilt", 1), ("f_mode", 1), ("f_timer", 1), ("f_fuel", 2))
+          ("f_vy", 2), ("c_yaw", 1), ("c_tilt", 1), ("f_mode", 1), ("f_timer", 1), ("f_fuel", 2),
+          ("sh_cool", 1))
+# a shot's arrays: (name, which of its values, the byte)
+SHOT_BYTES = (("sh_xl", 0, 0), ("sh_xh", 0, 8), ("sh_zl", 1, 0), ("sh_zh", 1, 8), ("sh_al", 2, 0),
+              ("sh_ah", 2, 8), ("sh_vx", 3, 0), ("sh_vz", 4, 0), ("sh_vyl", 5, 0), ("sh_vyh", 5, 8),
+              ("sh_life", 6, 0))
 MODES = {G.F.FLYING: "flying", G.F.LANDED: "landed", G.F.CRASHED: "crashed"}
 
 
@@ -175,11 +189,26 @@ def fields(state):
             "snd_beep": state["snd"]["beep"], "f_xfrac": state["x"] & 255,
             "f_zfrac": state["z"] & 255, "f_alt": state["alt"], "f_vx": state["vx"] & 0xFFFF,
             "f_vz": state["vz"] & 0xFFFF, "f_vy": state["vy"] & 0xFFFF, "c_yaw": state["yaw"],
-            "c_tilt": state["tilt"], "f_mode": state["mode"], "f_timer": state["timer"], "f_fuel": state["fuel"]}
+            "c_tilt": state["tilt"], "f_mode": state["mode"], "f_timer": state["timer"], "f_fuel": state["fuel"],
+            "sh_cool": state["cool"]}
+
+
+def put_shots(machine, state):
+    for i, shot in enumerate(state["shots"]):
+        for name, k, shift in SHOT_BYTES:
+            machine.mem[machine.labels[name] + i] = shot[k] >> shift & 255
+
+
+def check_shots(machine, state, what):
+    for i, shot in enumerate(state["shots"]):
+        got = [machine.mem[machine.labels[name] + i] for name, _, _ in SHOT_BYTES]
+        want = [shot[k] >> shift & 255 for _, k, shift in SHOT_BYTES]
+        assert got[-1] == want[-1] and (not want[-1] or got == want), "%s: shot %d is %s, not %s" % (what, i, got, want)
 
 
 def put(machine, state):
     put_plume(machine, state)
+    put_shots(machine, state)
     machine.mem.io[0x400:0x419] = list(state["snd"]["sid"])
     want = fields(state)
     for name, size in FIELDS:
@@ -207,6 +236,7 @@ def check_plume(machine, state, what):
 
 def check_state(machine, state, what):
     check_plume(machine, state, what)
+    check_shots(machine, state, what)
     sid = tuple(machine.mem.io[0x400:0x419])
     assert sid == state["snd"]["sid"], "%s: the SID's registers %s, want %s" % (what, sid, state["snd"]["sid"])
     want = fields(state)
@@ -275,6 +305,15 @@ def pose(rnd, n):
     if state["snd"]["at"] != G.SD.NONE and rnd.random() < 0.5:
         state["snd"].update(at=state["snd"]["at"] + 3, left=rnd.randrange(4))
     state["rng"] = rnd.randrange(1, 256)
+    # shots in the air about the craft, some of them about to leave the tiles or to hit the ground
+    mask = G.L.MAPN * 256 - 1
+    state["cool"] = rnd.randrange(G.SHOT_COOL + 1)
+    state["shots"] = tuple((((state["x"] >> 8) + rnd.randrange(-1700, 1700)) & mask,
+                            ((state["z"] >> 8) + rnd.randrange(-500, 3300)) & mask,
+                            min(65535, max(0, state["alt"] + rnd.randrange(-12000, 6000))),
+                            rnd.randrange(-119, 119), rnd.randrange(-119, 119), rnd.randrange(-2000, 2000),
+                            rnd.randrange(1, G.SHOT_LIFE + 1)) if rnd.random() < 0.6 else G.SHOT_DEAD
+                           for _ in range(G.SHOTS))
     state["plume"] = tuple((rnd.randrange(48), rnd.randrange(84), rnd.randrange(-5, 6), rnd.randrange(-2, 9),
                             rnd.randrange(1, G.PL.LIFE + 1)) if rnd.random() < 0.6 else G.PL.DEAD
                            for _ in range(G.PL.NP))
@@ -303,6 +342,8 @@ def poses(count):
     for n in range(count):
         state = pose(rnd, n)
         joy = rnd.choice((0, 0, UP, DOWN, LEFT, RIGHT, FIRE, FIRE | UP, FIRE | LEFT, UP | RIGHT))
+        if n % 2:
+            joy |= G.JOY_SHOT
         machine.mem[labels["joyinj"]] = ~joy & 0xFF
         want = G.advance(state, joy)
         put(machine, state)
@@ -316,8 +357,43 @@ def poses(count):
     print("poses: %d pictures and states exact (%s)" % (count, ", ".join("%s %d" % kv for kv in sorted(seen.items()))))
 
 
+def buttons():
+    """The controls (guns.asm): the E key is the engine, the joystick's button fires the guns."""
+    machine = build()
+    labels, mem, mpu = machine.labels, machine.mem, machine.mpu
+    mem[labels["joyinj"]] = 0xFF
+    list.__setitem__(mem, 1, 0x35)
+
+    def joyval(stick=0xFF, keys=()):
+        mem.stick, mem.keys = stick, set(keys)
+        back = 0x0200                               # a return address nothing else runs at
+        for byte in ((back - 1) >> 8, (back - 1) & 0xFF):
+            mem[0x100 + mpu.sp] = byte
+            mpu.sp = (mpu.sp - 1) & 0xFF
+        mpu.pc = labels["buttons"]
+        while mpu.pc != back:
+            mpu.step()
+        return mem[labels["joyval"]]
+
+    e, space = (1, 6), (7, 4)
+    for way in range(16):                       # every state of the stick's four lines
+        stick = 0xFF & ~way
+        for button in (0, 1):
+            for key in (0, 1):
+                got = joyval(stick & ~(button << 4), [e] if key else [])
+                want = way | key << 4 | button << 5
+                assert got == want, "stick %02x button %d E %d: joyval %02x, not %02x" % (way, button, key, got, want)
+    assert joyval(keys=[space]) == 0, "SPACE does nothing"
+    print("controls: the E key is the engine, the joystick's button the guns")
+
+
 def script(kind, n, state, rnd, held):
-    """The joystick for picture n of a flight."""
+    """The joystick for picture n of a flight: moves(), with the guns firing in stretches."""
+    guns = G.JOY_SHOT if kind != "land" and n // 20 % 3 != 2 else 0
+    return moves(kind, n, state, rnd, held & ~G.JOY_SHOT) | guns
+
+
+def moves(kind, n, state, rnd, held):
     if kind == "land":                          # up, then down again gently: fire while sinking too fast
         if n < 14:
             return FIRE
@@ -539,6 +615,7 @@ def whole_program(pictures, phase, joy):
 
 def main():
     quick = "--quick" in sys.argv
+    buttons()
     poses(12 if quick else 300)
     events = [flight(40 if quick else 160, 1, "land"), flight(40 if quick else 200, 1, "crash"),
               flight(24 if quick else 200, 1)]
@@ -548,7 +625,7 @@ def main():
     mission()
     for key in ("took off", "landed", "crashed"):
         assert any(e[key] for e in events) or quick, "no flight %s" % key
-    whole_program(5 if quick else 12, 0, FIRE | UP)
+    whole_program(5 if quick else 12, 0, FIRE | UP | G.JOY_SHOT)
     print("OK")
 
 

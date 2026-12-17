@@ -165,8 +165,26 @@ craft_matrix
         sta m_z2
         rts
 
-; all vertices (model and shadow outline) rotated into c_rx, c_ry, c_rz
+; all vertices (model and shadow outline) rotated into c_rx, c_ry, c_rz. With CRAFT_ONE also
+; craft_point: the vertex X alone.
+.weak
+CRAFT_ONE = 0
+.endweak
+.if CRAFT_ONE
+craft_point
+        txa
+        sec
+        sbc #1
+        sta cstop + 1
+        bcs cpatches            ; (the flag of X >= 1; point 0 is not asked for)
 craft_rotate
+        lda #$ff
+        sta cstop + 1
+        ldx #C_NALL - 1
+cpatches
+.else
+craft_rotate
+.fi
         #cpatch cx0, m_x0
         #cpatch cx1, m_x1
         #cpatch cx2, m_x2
@@ -175,7 +193,9 @@ craft_rotate
         #cpatch cz0, m_z0
         #cpatch cz1, m_z1
         #cpatch cz2, m_z2
+.if !CRAFT_ONE
         ldx #C_NALL - 1
+.fi
 crot    ldy c_bx,x
 cx0     #cterm c_r0
         ldy c_by,x
@@ -204,7 +224,12 @@ cz2     #cterm c_r1
         #cshift7
         sta c_rz,x
         dex
+.if CRAFT_ONE
+cstop   cpx #$ff
+        beq +
+.else
         bmi +
+.fi
         jmp crot
 +       rts
 

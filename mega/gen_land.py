@@ -21,7 +21,7 @@ def write(name, lines):
 
 def main():
     n = L.TILESX + 1
-    model = SH.VERTS + SH.SHADOW_VERTS
+    model = SH.VERTS + G.BARRELS + SH.SHADOW_VERTS
     out, low = [], []                             # low: copied to $0400, the unused screen
     for name, value in (("TILESX", L.TILESX), ("TILESZ", L.TILESZ), ("TILE", L.T), ("CAMH", L.CAMH),
                         ("ZNEAR", L.ZNEAR), ("HALFW", L.TILESX // 2 * L.T), ("MAPMASK", WINDOW - 1),
@@ -35,7 +35,7 @@ def main():
                         ("CAMX0", L.CAMX0), ("CAMZ0", L.CAMZ0), ("ACCEL", L.ACCEL), ("DRAG", L.DRAG),
                         ("VMAX", L.VMAX), ("HSTEP", L.HSTEP), ("CAMH_MIN", L.CAMH_MIN), ("CAMH_MAX", L.CAMH_MAX),
                         ("FOGROWS", L.FOGROWS), ("SEA_UP", G.SEA_UP),
-                        ("C_NVERT", SH.NVERT), ("C_NALL", len(model)), ("C_NFACE", SH.NFACE),
+                        ("C_NVERT", SH.NVERT + len(G.BARRELS)), ("C_NALL", len(model)), ("C_NFACE", SH.NFACE),
                         ("C_SHIPREL", SH.SHIPZ - L.ZNEAR), ("C_BELOW2", 2 * SH.BELOW),
                         ("C_CLEARANCE", SH.BELOW + SH.MINALT), ("C_YSTEP", SH.YSTEP), ("C_TSTEP", SH.TSTEP),
                         ("C_TILTMAX", SH.TILTMAX), ("C_LIGHTX", R.LIGHT[0] & 255), ("C_LIGHTY", R.LIGHT[1] & 255),
@@ -55,7 +55,11 @@ def main():
                         ("PL_YELLOW", list(G.RAMPS).index(G.PL_YELLOW[0]) * 16 + G.PL_YELLOW[1]),
                         ("PL_DARK", list(G.RAMPS).index(G.PL_DARK[0]) * 16 + G.PL_DARK[1]),
                         ("F_EMIT_HOVER", F.EMIT_HOVER), ("F_EMIT_SIDE", F.EMIT_SIDE),
-                        ("F_HOVER_VY", F.HOVER_VY)):
+                        ("F_HOVER_VY", F.HOVER_VY),
+                        ("SHOT_N", G.SHOTS), ("SHOT_LIFE", G.SHOT_LIFE), ("SHOT_COOL", G.SHOT_COOL),
+                        ("SHOT_HALFW", G.SHOT_HALFW),
+                        ("SH_WHITE", list(G.RAMPS).index(G.SHOT_COLOUR[0]) * 16 + G.SHOT_COLOUR[1]),
+                        ("SH_BARREL", list(G.RAMPS).index(G.BARREL_COLOUR[0]) * 16 + G.BARREL_COLOUR[1])):
         out.append("%s = %d" % (name, value))
     assert L.T == 32 and L.FOGROWS == 2 and L.MAPN == 512 and G.WD.C == 128 and G.CY >= 0
     assert G.RADAR_X == 0 and G.RADAR_W % 4 == 0                       # world.asm

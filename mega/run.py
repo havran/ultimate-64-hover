@@ -6,7 +6,7 @@
     python mega\\run.py ships                build the 3D scene (ships.asm), run it, measure frames a second
     python mega\\run.py bars 6 2             wide: timing bar, colour of phase 1 and of phase 2 (bars 0 0: off)
     python mega\\run.py land                 build the landscape with the craft (land.asm), run, measure
-    python mega\\run.py joy up right         land: hold these joystick directions (up down left right fire); joy: let go
+    python mega\\run.py joy up right         land: hold these directions (up down left right e fire); joy: let go
     python mega\\run.py wide                 build the 3D scene in 320 x 152 hires, one buffer (wide.asm), run, measure
     python mega\\run.py shires               build the 3D scene in 256 x 152 hires (shires.asm), run, measure
     python mega\\run.py hold 2               shires: video frames a picture at least (1: up to 50 Hz, 2: 25 Hz)
@@ -125,7 +125,7 @@ def land():
 
 def joy(names):
     """Press joystick directions in land.asm: 0 bits in its joyinj byte."""
-    bits = {"up": 1, "down": 2, "left": 4, "right": 8, "fire": 16}
+    bits = {"up": 1, "down": 2, "left": 4, "right": 8, "e": 16, "fire": 32}     # e: the engine's key
     mask = 0
     for name in names:
         mask |= bits[name]

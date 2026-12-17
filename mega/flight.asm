@@ -80,15 +80,10 @@ fly_start
         sta f_fuel + 1
         lda #LANDED
         sta f_mode
-        jmp plume_clear
+        jsr plume_clear
+        jmp shots_clear
 
-step    lda #$ff                ; port A all high: the joystick pulls lines low
-        sta $dc00
-        lda $dc00
-        and joyinj
-        eor #$ff
-        and #$1f
-        sta joyval              ; bit 0 up, 1 down, 2 left, 3 right, 4 fire
+step    jsr buttons             ; joyval: the joystick, its button, the E key
         lda #0                  ; no exhaust unless the engine works
         sta f_emit
         sta f_vyb
@@ -156,7 +151,7 @@ fsidethrust
         lda #F_SIDEBURN
         jsr fuel_sub
 fnostick
-        lda joyval              ; fire: up
+        lda joyval              ; the engine (the E key): up
         and #16
         beq fnothrust
         lda #F_EMIT_HOVER
@@ -225,6 +220,7 @@ ftail   jsr cam_cells
         sta $01
         jsr plume_step
         jsr fly_contact
+        jsr shots_step
         lda #$35
         sta $01
         rts
