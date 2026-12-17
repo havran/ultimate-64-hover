@@ -170,28 +170,28 @@ def expect(screen, *parts):
 
 def main():
     screen, ntsc, starts = run("PAL, all there")
-    expect(screen, "PAL:       YES", "NTSC:      NO", "SYSTEM:    Ultimate 64-II",
-           "TURBO:     Enabled (64 MHz)", "REU:       Enabled", "Press SPACE to start", "E key")
+    expect(screen, "VIDEO MODE: PAL", "SYSTEM:     Ultimate 64-II",
+           "TURBO:      Enabled (64 MHz)", "REU:        Enabled", "Press SPACE to start", "E key")
     assert ntsc == 0 and starts
     screen, ntsc, starts = run("NTSC, all there", lines=263, cycles=65)
-    expect(screen, "PAL:       NO", "NTSC:      YES", "Enabled (64 MHz)", "Press SPACE to start")
+    expect(screen, "VIDEO MODE: NTSC", "Enabled (64 MHz)", "Press SPACE to start")
     assert ntsc == 1 and starts
     screen, ntsc, starts = run("turbo off", speed=1, pace=50)          # at the program's own pace
-    expect(screen, "PAL:       YES", "NOT ENABLED", "Turbo Control: U64 Turbo Registers", "check again")
+    expect(screen, "VIDEO MODE: PAL", "NOT ENABLED", "Turbo Control: U64 Turbo Registers", "check again")
     assert not starts
-    times = [seen["item%d" % n][0] for n in range(1, 6)]
+    times = [seen["item%d" % n][0] for n in range(1, 5)]
     print("    the lines came at %s s" % ", ".join("%.1f" % t for t in times))
     assert all(0.9 < b - a for a, b in zip(times, times[1:])), times
-    assert "NTSC:" not in "".join(seen["item2"][1]) and "waiting..." in "".join(seen["turbowait"][1])
+    assert "TURBO:" not in "".join(seen["item2"][1]) and "waiting..." in "".join(seen["turbowait"][1])
     assert "REU:" not in "".join(seen["turbowait"][1]) and "Please wait..." in "".join(seen["turbowait"][1])
     screen, ntsc, starts = run("turbo 48 MHz", speed=47, model="Ultimate 64 Elite")
-    expect(screen, "Enabled (48 MHz)", "64 MHz needed", "SYSTEM:    Ultimate 64 Elite", "check again")
+    expect(screen, "Enabled (48 MHz)", "64 MHz needed", "SYSTEM:     Ultimate 64 Elite", "check again")
     assert not starts
     screen, ntsc, starts = run("no REU, no command interface", reu=False, model=None)
-    expect(screen, "REU:       NOT FOUND", "RAM Expansion Unit: Enabled", "SYSTEM:    unknown", "check again")
+    expect(screen, "REU:        NOT FOUND", "RAM Expansion Unit: Enabled", "SYSTEM:     unknown (no Cmd Interface)", "check again")
     assert not starts
     screen, ntsc, starts = run("neither PAL nor NTSC", cycles=65)
-    expect(screen, "PAL:       NO", "NTSC:      NO", "Set System Mode to PAL or NTSC.", "check again")
+    expect(screen, "VIDEO MODE: not PAL or NTSC", "Set System Mode to PAL or NTSC.", "check again")
     assert not starts
     screen, ntsc, starts = run("nothing there", speed=1, reu=False, model=None, lines=263, cycles=63)
     expect(screen, "Set System Mode", "NOT ENABLED", "NOT FOUND")

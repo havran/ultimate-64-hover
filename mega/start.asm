@@ -34,7 +34,7 @@ ST_CLGREY  = 15
 
 ST_NEXT    = $ff           ; as a string's row: the next free row for messages
 ST_LABEL   = 2             ; column of the labels
-ST_VALUE   = 13            ; ... and of what was found
+ST_VALUE   = 14            ; ... and of what was found
 
         .enc "mixed"    ; screen codes of the ROM's upper and lower case characters
         .cdef " ?", $20
@@ -88,13 +88,13 @@ st_list ldx st_beat             ; the lines one by one
         ldx st_shown
         jsr st_item
         lda st_shown
-        cmp #4                  ; the turbo's line stays "waiting..." until it is on
+        cmp #3                  ; the turbo's line stays "waiting..." until it is on
         bne +
         jsr st_turbowait
-        ldx #4
+        ldx #3
         jsr st_item
 +       lda st_shown
-        cmp #5
+        cmp #4
         bne st_list
         inc st_shown            ; all of them: the verdict
         jsr st_verdict
@@ -437,14 +437,14 @@ st_draw    ldx #0
 -       lda st_line
         cmp st_shown
         beq +
-        cmp #5
+        cmp #4
         beq +
         inc st_line
         ldx st_line
         jsr st_item
         jmp -
 +       lda st_shown
-        cmp #6
+        cmp #5
         beq st_verdict
         #st_print st_s_wait
         rts
@@ -483,49 +483,48 @@ st_vreu lda st_reu
 +       #st_print st_s_retry
         rts
 
-; line X (1 .. 5) of the check list
+; line X (1 .. 4) of the check list
 st_item dex
         bne st_i2
         #st_print st_s_labels
         lda st_video
         cmp #1
-        beq +
-        #st_print st_s_palno
+        bne +
+        #st_print st_s_pal
         rts
-+       #st_print st_s_palyes
++       cmp #2
+        bne +
+        #st_print st_s_ntsc
+        rts
++       #st_print st_s_other
         rts
 st_i2   dex
         bne st_i3
-        #st_print st_s_l2
-        lda st_video
-        cmp #2
-        beq +
-        #st_print st_s_ntscno
-        rts
-+       #st_print st_s_ntscyes
-        rts
-st_i3   dex
-        bne st_i4
         #st_print st_s_l3
         ldx st_namelen             ; the model
-        bne +
+        bne st_model
+        lda ST_UCI_ID           ; the command interface switched off: say so
+        cmp #$c9
+        bne st_noif
         #st_print st_s_nomodel
         rts
-+
+st_noif #st_print st_s_noif
+        rts
+st_model
 -       dex                     ; ASCII to screen code
         lda st_name,x
         cmp #$60
         bcc +
         sec
         sbc #$60
-+       sta ST_SCR + 6 * 40 + ST_VALUE,x
++       sta ST_SCR + 5 * 40 + ST_VALUE,x
         lda #ST_CWHITE
-        sta ST_CRAM + 6 * 40 + ST_VALUE,x
+        sta ST_CRAM + 5 * 40 + ST_VALUE,x
         txa
         bne -
         rts
-st_i4   dex
-        bne st_i5
+st_i3   dex
+        bne st_i4
         #st_print st_s_l4
         lda st_turbo
         bpl +
@@ -541,7 +540,7 @@ st_i4   dex
         rts
 +       #st_print st_s_toff
         rts
-st_i5   #st_print st_s_l5
+st_i4   #st_print st_s_l5
         lda st_reu
         beq +
         #st_print st_s_reuyes
@@ -617,29 +616,28 @@ st_str     .macro
 st_stripe  .byte ST_CRED, ST_CORANGE, ST_CYELLOW, ST_CGREEN, ST_CCYAN, ST_CLBLUE, 4, ST_CLRED
 
 st_s_title  #st_str 1, 12, ST_CYELLOW, "C 6 4 H O V E R"
-st_s_labels #st_str 4, ST_LABEL, ST_CLBLUE, "PAL:"
-st_s_l2     #st_str 5, ST_LABEL, ST_CLBLUE, "NTSC:"
-st_s_l3     #st_str 6, ST_LABEL, ST_CLBLUE, "SYSTEM:"
-st_s_l4     #st_str 7, ST_LABEL, ST_CLBLUE, "TURBO:"
-st_s_l5     #st_str 8, ST_LABEL, ST_CLBLUE, "REU:"
-st_s_help   #st_str 10, ST_LABEL, ST_CORANGE, "CONTROLS"
-st_s_help2  #st_str 11, ST_LABEL, ST_CLGREY, "Joystick 2  turn and tilt"
-st_s_help3  #st_str 12, ST_LABEL, ST_CLGREY, "Fire        engine, up"
-st_s_help4  #st_str 13, ST_LABEL, ST_CLGREY, "E key       guns"
-st_s_help5  #st_str 15, ST_LABEL, ST_CGREY, "Visit all nine pads: land gently"
-st_s_help6  #st_str 16, ST_LABEL, ST_CGREY, "and level. A pad refills the tank."
-st_s_palyes #st_str 4, ST_VALUE, ST_CLGREEN, "YES"
-st_s_palno  #st_str 4, ST_VALUE, ST_CGREY, "NO"
-st_s_ntscyes #st_str 5, ST_VALUE, ST_CLGREEN, "YES"
-st_s_ntscno #st_str 5, ST_VALUE, ST_CGREY, "NO"
-st_s_nomodel #st_str 6, ST_VALUE, ST_CGREY, "unknown"
-st_s_tcheck #st_str 7, ST_VALUE, ST_CGREY, "waiting..."
+st_s_labels #st_str 4, ST_LABEL, ST_CLBLUE, "VIDEO MODE:"
+st_s_l3     #st_str 5, ST_LABEL, ST_CLBLUE, "SYSTEM:"
+st_s_l4     #st_str 6, ST_LABEL, ST_CLBLUE, "TURBO:"
+st_s_l5     #st_str 7, ST_LABEL, ST_CLBLUE, "REU:"
+st_s_help   #st_str 9, ST_LABEL, ST_CORANGE, "CONTROLS"
+st_s_help2  #st_str 10, ST_LABEL, ST_CLGREY, "Joystick 2  turn and tilt"
+st_s_help3  #st_str 11, ST_LABEL, ST_CLGREY, "Fire        engine, up"
+st_s_help4  #st_str 12, ST_LABEL, ST_CLGREY, "E key       guns"
+st_s_help5  #st_str 14, ST_LABEL, ST_CGREY, "Visit all nine pads: land gently"
+st_s_help6  #st_str 15, ST_LABEL, ST_CGREY, "and level. A pad refills the tank."
+st_s_pal    #st_str 4, ST_VALUE, ST_CLGREEN, "PAL"
+st_s_ntsc   #st_str 4, ST_VALUE, ST_CLGREEN, "NTSC"
+st_s_other  #st_str 4, ST_VALUE, ST_CLRED, "not PAL or NTSC"
+st_s_nomodel #st_str 5, ST_VALUE, ST_CGREY, "unknown"
+st_s_noif   #st_str 5, ST_VALUE, ST_CGREY, "unknown (no Cmd Interface)"
+st_s_tcheck #st_str 6, ST_VALUE, ST_CGREY, "waiting..."
 st_s_wait   #st_str 24, 13, ST_CGREY, "Please wait..."
-st_s_t64    #st_str 7, ST_VALUE, ST_CLGREEN, "Enabled (64 MHz)"
-st_s_t48    #st_str 7, ST_VALUE, ST_CLRED, "Enabled (48 MHz)"
-st_s_toff   #st_str 7, ST_VALUE, ST_CLRED, "NOT ENABLED"
-st_s_reuyes #st_str 8, ST_VALUE, ST_CLGREEN, "Enabled"
-st_s_reuno  #st_str 8, ST_VALUE, ST_CLRED, "NOT FOUND"
+st_s_t64    #st_str 6, ST_VALUE, ST_CLGREEN, "Enabled (64 MHz)"
+st_s_t48    #st_str 6, ST_VALUE, ST_CLRED, "Enabled (48 MHz)"
+st_s_toff   #st_str 6, ST_VALUE, ST_CLRED, "NOT ENABLED"
+st_s_reuyes #st_str 7, ST_VALUE, ST_CLGREEN, "Enabled"
+st_s_reuno  #st_str 7, ST_VALUE, ST_CLRED, "NOT FOUND"
 st_s_video  #st_str ST_NEXT, ST_LABEL, ST_CYELLOW, "Set System Mode to PAL or NTSC."
 st_s_need64 #st_str ST_NEXT, ST_LABEL, ST_CYELLOW, "64 MHz needed (Ultimate 64-II)."
 st_s_fix_t1 #st_str ST_NEXT, ST_LABEL, ST_CYELLOW, "Menu, U64 Specific Settings:"
@@ -658,7 +656,7 @@ st_reu     .byte 0
 st_missing .byte 0
 st_mrow    .byte 0
 st_colour  .byte 0
-st_shown   .byte 0         ; lines of the check list shown; 6: with the verdict
+st_shown   .byte 0         ; lines of the check list shown; 5: with the verdict
 st_line    .byte 0
 st_beat    .byte 0
 st_found   .byte 0         ; the last speed measurement
