@@ -118,7 +118,7 @@ SPANS = 32                  # a row's list
 BARRELS = [tuple(int(round(c * SH.SCALE)) for c in p)
            for x in (-44, 44) for p in ((x, 3, 16), (x, 3, 66))]
 BARREL_COLOUR = ("craft", 10)
-# joyval's bits: 16 (L.JOY_FIRE) is the engine, on the E key; the joystick's own button fires
+# joyval's bits: 16 (L.JOY_FIRE) is the engine, on the joystick's button; the E key fires
 JOY_SHOT = 32
 SHOTS = 8                   # two a volley, one from each barrel
 SHOT_LIFE = 32              # ticks

@@ -130,7 +130,7 @@ def land(go=False):
 
 def joy(names):
     """Press joystick directions in land.asm: 0 bits in its joyinj byte."""
-    bits = {"up": 1, "down": 2, "left": 4, "right": 8, "e": 16, "fire": 32}     # e: the engine's key
+    bits = {"up": 1, "down": 2, "left": 4, "right": 8, "fire": 16, "e": 32}     # e: the guns' key
     mask = 0
     for name in names:
         mask |= bits[name]

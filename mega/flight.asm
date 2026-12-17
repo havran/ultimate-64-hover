@@ -151,7 +151,7 @@ fsidethrust
         lda #F_SIDEBURN
         jsr fuel_sub
 fnostick
-        lda joyval              ; the engine (the E key): up
+        lda joyval              ; the engine (the joystick's button): up
         and #16
         beq fnothrust
         lda #F_EMIT_HOVER

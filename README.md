@@ -37,8 +37,8 @@ Tested on one Ultimate 64-II only (firmware 3.15a, 64 MHz, PAL and NTSC).
 | input | what it does |
 |---|---|
 | joystick in port 2, directions | turns the craft that way and tilts it; a tilted craft drifts |
-| joystick **fire** | shoots the two guns on the wings |
-| **E** key | the engine: up, and it burns fuel |
+| joystick **fire** | the engine: up, and it burns fuel |
+| **E** key | shoots the two guns on the wings |
 
 One hand on the joystick, the other on the E key.
 

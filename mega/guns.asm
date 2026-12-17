@@ -1,7 +1,7 @@
 ; The guns, the part that stays with the code: the buttons and the barrels on the craft's model
 ; (spec: barrel() in mega/ref_land.py). The shots themselves are in shots.asm.
 ;
-;   buttons   joyval: the joystick turns and tilts, its button fires the guns, the E key is the engine
+;   buttons   joyval: the joystick turns and tilts, its button is the engine, the E key fires the guns
 ;   barrels   into the rows' lists ($01 = $34); A = 0 the ones behind the craft, $80 before it
 
 QSLOT   = NCRAFT + C_NVERT              ; four screen points behind the craft's: a barrel's corners
@@ -13,16 +13,12 @@ buttons lda #$fd                        ; column 1 of the keyboard: E is its bit
         beq +
         lda #$ff
         bne ++
-+       lda #$ef                        ; bit 4 low: the engine
++       lda #$df                ; bit 5 low: the guns
 +       sta c_tmp
         lda #$ff                        ; port A all high: the joystick pulls lines low
         sta $dc00
         lda $dc00
-        and #$1f
-        cmp #$10                        ; carry: the joystick's button is up
-        bcc +
-        ora #$20                        ; up: bit 5 (the guns) stays high
-+       ora #$d0                        ; bit 4 is the key's now
+        ora #$e0                ; bit 5 is the key's
         and c_tmp
         and joyinj
         eor #$ff

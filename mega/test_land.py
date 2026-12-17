@@ -360,7 +360,7 @@ def poses(count):
 
 
 def buttons():
-    """The controls (guns.asm): the E key is the engine, the joystick's button fires the guns."""
+    """The controls (guns.asm): the joystick's button is the engine, the E key fires the guns."""
     machine = build()
     labels, mem, mpu = machine.labels, machine.mem, machine.mpu
     mem[labels["joyinj"]] = 0xFF
@@ -383,10 +383,10 @@ def buttons():
         for button in (0, 1):
             for key in (0, 1):
                 got = joyval(stick & ~(button << 4), [e] if key else [])
-                want = way | key << 4 | button << 5
+                want = way | button << 4 | key << 5
                 assert got == want, "stick %02x button %d E %d: joyval %02x, not %02x" % (way, button, key, got, want)
     assert joyval(keys=[space]) == 0, "SPACE does nothing"
-    print("controls: the E key is the engine, the joystick's button the guns")
+    print("controls: the joystick's button is the engine, the E key the guns")
 
 
 def script(kind, n, state, rnd, held):

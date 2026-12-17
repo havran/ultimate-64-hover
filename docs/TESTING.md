@@ -58,7 +58,7 @@ NTSC back to PAL over the network left its clock at NTSC's rate (52 frames a sec
 ```
 python mega/run.py land           # build, upload, run, measure pictures a second
 python mega/run.py land go        # ... and past the start screen (else it waits for SPACE)
-python mega/run.py joy up e fire  # hold directions, the engine (E), the guns; "joy" alone lets go
+python mega/run.py joy up e fire  # hold directions, the engine (fire), the guns (E); "joy" alone lets go
 ```
 
 The machine's address is `IP` in `mega/run.py`. The network password comes from
