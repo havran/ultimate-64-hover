@@ -76,8 +76,8 @@ The game lives in `mega/`; the root folder holds earlier stages (cube, ships, sp
 | `$FD00-$FF5F` | per-row extents (oldmin, oldmax, innl, innr); `$FF60-$FFF9` rectangles |
 | REU | bank 0 coarse heights, bank 1 radar rows, bank 2 demo tape |
 
-Memory is **full**: region 2 has ~3 B left, region 1 13 B (check `.cerror` messages and
-`mega/land.lbl`). New resident code goes to the stack page or page 3 (copied by `start_up`).
+Memory is tight: region 1 has 610 B free (`region1_end` to the character set), region 2 ~3 B (check
+`.cerror` messages and `mega/land.lbl`). The stack page and page 3 hold code copied by `start_up`.
 Copy loops for blocks over 128 bytes must count up (`bpl` fails past 128).
 
 ## Workflow: reference first

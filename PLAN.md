@@ -25,6 +25,7 @@ reference, then ue2emu and the real Ultimate.
 | 15 | Fuel gauge: the unlit part of the last lit cell is dark grey (the text is in multicolour: `$D016 = $D8`, `$D022` dark grey, the gauge's cells in colour RAM 8 and up; the craft icons' right halves are cyan: a hires character cannot be grey in multicolour, and light blue, 14, is multicolour too) | py65 (quick); the real Ultimate: looks right (the user) |
 | 16 | The demo plays over and over; only the joystick's button, `=` or SPACE ends it (a new game of the player's own); it starts on F1 or by itself after 10 s without a key on the start screen | py65 (quick), the real Ultimate: not looked at yet |
 | 17 | Keyboard controls: W A S D move, `=` the engine, RETURN the guns (the E key no longer does anything); the stick works as before, both together | py65 (quick: every stick, button and key combination), the real Ultimate: not looked at yet |
+| 19 | Free memory: the row setup between two picture lines was in `engine.asm` twice (`setrow` and a copy inline after `line_end`); now one `jsr setrow`, `line_wait` 12 cycles shorter. Region 1: 610 bytes free (was 13) | py65 (quick, PAL), the real Ultimate: picture fine in PAL and NTSC (user) |
 
 Test releases: v0.1.0 to v0.1.7 on GitHub.
 
@@ -32,9 +33,8 @@ Test releases: v0.1.0 to v0.1.7 on GitHub.
 
 | # | step | done when |
 |---|---|---|
-| 20 | Back to the start screen: the demo's end by the player and Run/Stop + Restore (a game reset, any time) restart the program from a copy of its image in REU bank 2 (about 50 KB at offset `$2000`, DMA back in about 12 ms, then the entry); the start screen then shows its list at once (no pauses, no waiting for the turbo). Needs about 45 bytes of resident code (the restore, the NMI check of Run/Stop) while the free bytes are in pieces (region 1 12, region 2 2, stack page 3, page 2 7, `$0478` 8): free memory first, e.g. a shared table-driven REU transfer for the demo's tape and the restore (step 19) | PLAN only, not started |
-| 18 | Bigger explosion | needs memory (see 19) |
-| 19 | Free memory for 18 (regions: region 1 has 13 bytes, region 2 3, the stack page keeps 33 bytes for the stack (deepest seen 16), page 3 is full; 13 took `hnum` to the stack page and `habs`, `altcol` to page 3) | `.cerror` passes with room left |
+| 20 | Back to the start screen: the demo's end by the player and Run/Stop + Restore (a game reset, any time) restart the program from a copy of its image in REU bank 2 (about 50 KB at offset `$2000`, DMA back in about 12 ms, then the entry); the start screen then shows its list at once (no pauses, no waiting for the turbo). Needs about 45 bytes of resident code (the restore, the NMI check of Run/Stop); region 1 has room since step 19 | PLAN only, not started |
+| 18 | Bigger explosion | room now in region 1 (step 19) |
 
 ## Later (ideas, not decided yet)
 

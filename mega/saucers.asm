@@ -307,7 +307,6 @@ sc_shadow
         rts
         .send sc_hole_c
 
-        .section sc_hole_d
 ; point sc_s: its offsets sc_dx, sc_dz from the middle and its height sc_hv -> the screen point
 sc_proj ldy #0                  ; 1/z of its depth
         lda sc_dz
@@ -393,7 +392,6 @@ sc_neg  sec
         tay
         pla
         rts
-        .send sc_hole_d
 
         .section sc_hole_a
         .include "land_sc.inc"

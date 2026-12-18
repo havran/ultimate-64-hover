@@ -362,7 +362,7 @@ hole_a
 ; the pause at the end of a line, in its own page so that its branch never crosses one
         .align 256
 line_wait
-        #delay LINEWAIT - 12    ; less the jsr and the rts
+        #delay LINEWAIT - 24    ; less its own jsr and rts, and setrow's
         rts
 
         .align 32
@@ -521,18 +521,7 @@ line_end
         jmp kdone
 +       clc                     ; 2
         adc #BUF + FIRSTROW     ; 2
-        .for b = 0, b < 160, b += 1
-        .if b & 3
-        sta line + (b / 4) * 47 + 11 + ((b & 3) - 1) * 12 + 2
-        .else
-        sta copy2 + (b / 4) * 5 + 2
-        .fi
-        .next
-copy2
-        .for b = 0, b < 160, b += 4
-        lda BUF * 256 + b
-        sta zbuf + b / 4
-        .next
+        jsr setrow              ; 12 cycles more than the code inline: line_wait is that much shorter
         jsr line_wait           ; LINEWAIT cycles
         jmp line                ; 3
 
