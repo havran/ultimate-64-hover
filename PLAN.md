@@ -41,5 +41,7 @@ needs room found first (see step 19).
 - Saucers that move and attack; waves or missions with rising difficulty.
 - A high score table; a title tune.
 - Demo tape made after each gameplay change (the planner takes 13-25 min).
-- 48 MHz boards: measure whether 25 pictures a second still hold.
+- 48 MHz boards: tried on the real Ultimate (18 Dec 2026, a test build writing `$8E` to `$D031`, the
+  start screen's speed check relaxed): it does not keep up in NTSC nor in PAL (user). The display's
+  lines are counted in 64 MHz cycles; 48 MHz would need its own display timing and less work a line.
 - Release v0.2 when 13-15 are done.
