@@ -83,7 +83,8 @@ fly_start
         jsr plume_clear
         jmp shots_clear
 
-step    jsr buttons             ; joyval: the joystick, its button, the E key
+step    inc spin                ; the saucers turn
+        jsr buttons             ; joyval: the joystick, its button, the E key
         lda #0                  ; no exhaust unless the engine works
         sta f_emit
         sta f_vyb

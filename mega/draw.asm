@@ -319,6 +319,7 @@ tnext   jsr obj_tile            ; what stands on it
         beq +
         jmp tcoll
 +       jsr pad_row             ; the number painted on a pad
+        jsr saucer_row
         jsr shots_row
         lda krow
         cmp c_srow

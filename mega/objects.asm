@@ -515,9 +515,26 @@ ohalve  bit ohalf
 
 ; the faces' points: walls front, left, right; the roof on the footprint; the roof on the walls
 OF      = OSLOT
+; after them the saucers' sixteen triangles (saucers.asm), whose points are the rim 0 .. 7, the top
+; 8 and the bottom 9: the lower ones, the upper ones
+OFACES  = 9
 oft0    .byte OF + 4, OF + 5, OF + 7, OF + 0, OF + 1, OF + 3, OF + 4, OF + 5, OF + 7
+        .fill 8, OF + 9
+        .fill 8, OF + 8
 oft1    .byte OF + 7, OF + 4, OF + 6, OF + 8, OF + 8, OF + 8, OF + 8, OF + 8, OF + 8
+        .for k = 0, k < 8, k += 1
+        .byte OF + k
+        .next
+        .for k = 0, k < 8, k += 1
+        .byte OF + ((k + 1) & 7)
+        .next
 oft2    .byte OF + 3, OF + 0, OF + 2, OF + 3, OF + 0, OF + 2, OF + 7, OF + 4, OF + 6
+        .for k = 0, k < 8, k += 1
+        .byte OF + ((k + 1) & 7)
+        .next
+        .for k = 0, k < 8, k += 1
+        .byte OF + k
+        .next
 oft3    .byte OF + 0, OF + 1, OF + 3, OF + 3, OF + 0, OF + 2, OF + 7, OF + 4, OF + 6
 ocoff   .byte 0, TILESX + 1, TILESX + 2, 1      ; front left, back left, back right, front right
 

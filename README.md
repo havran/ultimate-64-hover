@@ -46,6 +46,8 @@ One hand on the joystick, the other on the E key.
 
 - The shots fly where the nose points, up to eight in the air, so a tilted craft shoots into the
   ground. They destroy nothing yet.
+- Saucers hover over the land, turning on the spot, with a shadow on the ground. They are the first
+  enemies: they only stand there for now (the shots pass through them, they do not hurt the craft).
 - The radar's dots point to the nearest pad not visited yet. The nine numbers in the bar at the
   top show which pads are done (green) and which are not (red); the next one is framed.
 - Land on a pad, gently and nearly level; anything else is a crash. The two speeds in the bar are
@@ -100,6 +102,7 @@ and the assembler version has to match it pixel for pixel.
 | `engine.asm`, `tri.asm` | the display, clear and fill, polygons into span lists | `ref_land.py` |
 | `world.asm` | world, radar | `world.py` |
 | `objects.asm` | trees, houses, towers, rocks | `objects.py` |
+| `saucers.asm` | stationary spinning saucers over the land (the first enemies) | `ref_land.py` |
 | `flight.asm`, `plume.asm` | physics, exhaust | `ref_land.py` |
 | `mission.asm` | pads, score, bar, fuel gauge | `mission.py` |
 | `start.asm` | the start screen: what the machine is; the display's waits for NTSC | `test_start.py` |

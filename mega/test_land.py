@@ -173,7 +173,7 @@ def check_text(machine, state, what):
 
 FIELDS = (("camx", 2), ("camz", 2), ("f_xh", 1), ("f_zh", 1), ("f_pad", 1), ("m_visited", 2), ("m_target", 1), ("m_lives", 1), ("m_score", 2), ("m_bonus", 1), ("m_sub", 1), ("m_win", 1), ("snd_mode", 1), ("snd_vis", 2), ("snd_at", 1), ("snd_left", 1), ("snd_ctrl", 1), ("snd_beep", 1), ("f_xfrac", 1), ("f_zfrac", 1), ("f_alt", 2), ("f_vx", 2), ("f_vz", 2),
           ("f_vy", 2), ("c_yaw", 1), ("c_tilt", 1), ("f_mode", 1), ("f_timer", 1), ("f_fuel", 2),
-          ("sh_cool", 1))
+          ("sh_cool", 1), ("spin", 1))
 # a shot's arrays: (name, which of its values, the byte)
 SHOT_BYTES = (("sh_xl", 0, 0), ("sh_xh", 0, 8), ("sh_zl", 1, 0), ("sh_zh", 1, 8), ("sh_al", 2, 0),
               ("sh_ah", 2, 8), ("sh_vx", 3, 0), ("sh_vz", 4, 0), ("sh_vyl", 5, 0), ("sh_vyh", 5, 8),
@@ -192,7 +192,7 @@ def fields(state):
             "f_zfrac": state["z"] & 255, "f_alt": state["alt"], "f_vx": state["vx"] & 0xFFFF,
             "f_vz": state["vz"] & 0xFFFF, "f_vy": state["vy"] & 0xFFFF, "c_yaw": state["yaw"],
             "c_tilt": state["tilt"], "f_mode": state["mode"], "f_timer": state["timer"], "f_fuel": state["fuel"],
-            "sh_cool": state["cool"]}
+            "sh_cool": state["cool"], "spin": state["spin"]}
 
 
 def put_shots(machine, state):
@@ -263,6 +263,22 @@ def near_object(rnd):
     return {"x": camx << 8 & G.POS_MASK, "z": camz << 8 & G.POS_MASK, "alt": max(0, alt) * 256, "mode": G.F.FLYING}
 
 
+SAUCER_VIEWS = None
+
+
+def near_saucer(rnd):
+    """A state with a saucer or more in sight: the craft at a random height about the saucers' (the
+    camera may end up above or below one)."""
+    global SAUCER_VIEWS
+    if SAUCER_VIEWS is None:
+        SAUCER_VIEWS = [(x, z, n) for z in range(0, G.WD.N, 5) for x in range(0, G.WD.N, 5)
+                        for n in (sum(len(G.saucer_tiles(x, z, k)) for k in range(L.TILESZ)),) if n]
+    tx, tz, _ = rnd.choice(SAUCER_VIEWS)
+    camx, camz = tx * 256 + rnd.randrange(256), tz * 256 + rnd.randrange(256)
+    alt = G.L.HMAP[(tz + 4) & G.L.MASK][tx & G.L.MASK] + rnd.randrange(10, 120)
+    return {"x": camx << 8 & G.POS_MASK, "z": camz << 8 & G.POS_MASK, "alt": alt * 256, "mode": G.F.FLYING}
+
+
 def pose(rnd, n):
     """A random moment of a flight; every third one low over the pad, slow enough to land or not."""
     F = G.F
@@ -271,6 +287,8 @@ def pose(rnd, n):
     state["pad"] = rnd.randrange(len(G.PADS))
     if n % 5 == 3:                              # beside and into an object
         state.update(near_object(rnd))
+    if n % 5 == 2:                              # saucers in sight
+        state.update(near_saucer(rnd))
     if n % 5 == 1:                              # about an island: land, coast and sea
         cx, cz, r = rnd.choice(G.WD.ISLANDS)[:3]
         state["x"] = int((cx + rnd.uniform(-1.2, 1.2) * r) * G.WD.K * 65536) & G.POS_MASK
@@ -307,6 +325,7 @@ def pose(rnd, n):
     if state["snd"]["at"] != G.SD.NONE and rnd.random() < 0.5:
         state["snd"].update(at=state["snd"]["at"] + 3, left=rnd.randrange(4))
     state["rng"] = rnd.randrange(1, 256)
+    state["spin"] = rnd.randrange(256)
     # shots in the air about the craft, some of them about to leave the tiles or to hit the ground
     mask = G.L.MAPN * 256 - 1
     state["cool"] = rnd.randrange(G.SHOT_COOL + 1)

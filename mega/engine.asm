@@ -357,6 +357,8 @@ c       #delay (\1) - 2 * ((\1) / 3)
 
 ; hole_a .. hole_d: where the page alignment below leaves room, a program may keep variables
 hole_a
+        .dsection sc_hole_a
+        .cerror (* - 1) >> 8 != hole_a >> 8, "sc_hole_a does not fit its hole"
 ; the pause at the end of a line, in its own page so that its branch never crosses one
         .align 256
 line_wait
@@ -463,6 +465,8 @@ lkx     #longdelay LINECYC + X0WAIT - 6
         jmp (kvec)
 
 hole_b
+        .dsection sc_hole_b
+        .cerror (* - 1) >> 8 != hole_b >> 8, "sc_hole_b does not fit its hole"
         .align 256
 slide   .fill 16, $c9
         .byte $c5, $ea
@@ -486,6 +490,8 @@ copy
 
 ; one line of 320 pixels: 8 cycles a pixel, 7 before every eighth (hires.asm)
 hole_c
+        .dsection sc_hole_c
+        .cerror (* - 1) >> 8 != hole_c >> 8, "sc_hole_c does not fit its hole"
         .align 256
 line
         .for b = 0, b < 160, b += 1
@@ -550,6 +556,8 @@ kdone   lda #1                  ; only now: see ships.asm
         rti
 
 hole_d
+        .dsection sc_hole_d
+        .cerror (* - 1) >> 8 != hole_d >> 8, "sc_hole_d does not fit its hole"
         .align 256
 hinib   .for i = 0, i < 256, i += 1
         .byte i >> 4

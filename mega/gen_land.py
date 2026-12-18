@@ -59,7 +59,8 @@ def main():
                         ("SHOT_N", G.SHOTS), ("SHOT_LIFE", G.SHOT_LIFE), ("SHOT_COOL", G.SHOT_COOL),
                         ("SHOT_HALFW", G.SHOT_HALFW),
                         ("SH_WHITE", list(G.RAMPS).index(G.SHOT_COLOUR[0]) * 16 + G.SHOT_COLOUR[1]),
-                        ("SH_BARREL", list(G.RAMPS).index(G.BARREL_COLOUR[0]) * 16 + G.BARREL_COLOUR[1])):
+                        ("SH_BARREL", list(G.RAMPS).index(G.BARREL_COLOUR[0]) * 16 + G.BARREL_COLOUR[1]),
+                        ("SC_HOVER0", G.SAUCER_HOVER[0]), ("SC_HOVER1", G.SAUCER_HOVER[1])):
         out.append("%s = %d" % (name, value))
     assert L.T == 32 and L.FOGROWS == 2 and L.MAPN == 512 and G.WD.C == 128 and G.CY >= 0
     assert G.RADAR_X == 0 and G.RADAR_W % 4 == 0                       # world.asm
@@ -118,6 +119,14 @@ def main():
     out.append(bytes_block("c_recip", [SH.recip(z) for z in range(-64, 64)]))
     out.append(bytes_block("c_dir", [255 if d is None else d for d in SH.DIRECTIONS]))
     out.append(bytes_block("noisetab", G.WD.NOISE))
+    # the saucers: the rim's eight angles, the apexes and the shadow's four points (angle, height over the
+    # middle: $80 = on the ground), and the colours of the faces: lower, upper, shadow
+    assert G.SAUCER_RING == 8 and G.SAUCER_SHIFT == 3 and G.SAUCER_XOR == 0x55
+    colour = lambda c: ramps.index(c[0]) * 16 + c[1]
+    write("land_sc.inc", [bytes_block("sv_ang", [32 * i for i in range(8)] + [255, 255] + [64 * i for i in range(4)]),
+                          bytes_block("sv_dh", [0] * 8 + [G.SAUCER_TOP, -G.SAUCER_BOT & 255] + [0x80] * 4),
+                          bytes_block("sc_col", [colour(G.SAUCER_BOT_COLOURS[i & 1]) for i in range(8)]
+                                      + [colour(G.SAUCER_TOP_COLOURS[i & 1]) for i in range(8)] + [colour(G.SAUCER_SHADOW)])])
     game = G.GM
     start = G.start()
     roof, land = ramps.index("roof") * 16 + 6, ramps.index("land") * 16 + 6

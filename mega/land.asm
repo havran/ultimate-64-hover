@@ -394,6 +394,7 @@ snext   txa
         .include "plume.asm"
         .include "guns.asm"
         .include "objects.asm"
+        .include "saucers.asm"
         .include "mission.asm"
         .include "sound.asm"
         .include "../craft_math.asm"
@@ -682,6 +683,7 @@ start_up
         sta vbl
         sta lastvbl
         sta late
+        sta spin
         jsr game_new
         lda #$ff
         sta joyinj

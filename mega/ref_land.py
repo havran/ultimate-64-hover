@@ -116,7 +116,7 @@ PL_WHITE, PL_YELLOW, PL_DARK = ("craft", 12), ("land", 12), ("craft", 3)
 SPANS = 32                  # a row's list
 # the guns: a barrel on each wing, (base, tip) in the model's units, and what they fire
 BARRELS = [tuple(int(round(c * SH.SCALE)) for c in p)
-           for x in (-44, 44) for p in ((x, 3, 16), (x, 3, 66))]
+           for x in (-44, 44) for p in ((x, 3, 16), (x, 3, 41))]
 BARREL_COLOUR = ("craft", 10)
 # joyval's bits: 16 (L.JOY_FIRE) is the engine, on the joystick's button; the E key fires
 JOY_SHOT = 32
@@ -127,6 +127,71 @@ SHOT_COLOUR = ("craft", 15)
 SHOT_HALFW = L.TILESX // 2 * L.T        # a shot leaving the drawn tiles is gone
 SHOT_DEAD = (0, 0, 0, 0, 0, 0, 0)       # x, z (tiles 8.8), alt (units 8.8), vx, vz, vy, life
 NO_SHOTS = (SHOT_DEAD,) * SHOTS
+# the saucers: stationary, spinning, over the land. The world is cut into blocks of 8 x 8 tiles; a
+# hash of the block says whether it holds one (about every second block) and on which tile.
+SAUCER_HOVER = (48, 64)             # over the tile's ground, by the hash's bit 6
+SAUCER_TOP, SAUCER_BOT = 4, 10      # the apexes over and under the rim
+SAUCER_SHIFT = 3                    # the rim's radius is SIN >> 3: 16, a tile across
+SAUCER_RING = 8
+# (ramp, level) of the sectors, which alternate: the upper faces, the lower ones, the shadow
+SAUCER_TOP_COLOURS = (("craft", 13), ("violet", 9))
+SAUCER_BOT_COLOURS = (("craft", 6), ("violet", 5))
+SAUCER_SHADOW = ("craft", 0)
+SAUCER_XOR = 0x55                   # the hash is not the objects' for the same block
+
+
+def saucer_tiles(camtx, camtz, k):
+    """[(column, tile x, hash)] of the saucers on row k of the view (three blocks reach across it)."""
+    oz = (camtz + k) & L.MASK
+    x0 = (camtx - L.TILESX // 2) & L.MASK
+    out = []
+    for j in range(3):
+        bx = ((x0 >> 3) + j) & 63
+        h = WD.NOISE[(WD.NOISE[bx ^ SAUCER_XOR] + (oz >> 3)) & 255]
+        if not h & 0x80 or h >> 3 & 7 != oz & 7:
+            continue
+        tx = bx << 3 | h & 7
+        c = (tx - x0) & L.MASK
+        if c < L.TILESX and L.HMAP[oz][tx]:         # not over the sea
+            out.append((c, tx, h))
+    return out
+
+
+def saucer_points(camx, camz, camh, k, c, tx, h, spin):
+    """The saucer's screen points: the rim (8), the top, the bottom, and four of the shadow."""
+    fx, fz = (camx & 255) * L.T >> 8, (camz & 255) * L.T >> 8
+    ground = L.HMAP[((camz >> 8) + k) & L.MASK][tx]
+    alt = ground + SAUCER_HOVER[h >> 6 & 1]
+    relx = c * L.T - (L.TILESX // 2 * L.T - L.T // 2) - fx          # the tile's middle
+    zb = L.ZNEAR + k * L.T + L.T // 2 - fz
+    phase = (2 * spin + h) & 255
+
+    def project(dx, dz, high):
+        r = L.RECIPZ[zb + dz]
+        x, d = relx + dx, camh - high
+        off, dy = abs(x) * r >> 7, abs(d) * r >> 7
+        assert abs(x) < 256 and abs(d) < 256
+        return CX + (-off if x < 0 else off), CY + (-dy if d < 0 else dy)
+
+    ring = []
+    for i in range(SAUCER_RING):
+        a = (32 * i + phase) & 255
+        ring.append((R.SIN[(a + 64) & 255] >> SAUCER_SHIFT, R.SIN[a] >> SAUCER_SHIFT))
+    return ([project(dx, dz, alt) for dx, dz in ring], project(0, 0, alt + SAUCER_TOP),
+            project(0, 0, alt - SAUCER_BOT), [project(*ring[i], ground) for i in (0, 2, 4, 6)])
+
+
+def saucers(camx, camz, camh, k, spin, q):
+    """The polygons of the saucers on row k: the shadow, the lower faces that look at us, the upper."""
+    for c, tx, h in saucer_tiles(camx >> 8, camz >> 8, k):
+        ring, top, bottom, shadow = saucer_points(camx, camz, camh, k, c, tx, h, spin)
+        yield shadow[::-1], SAUCER_SHADOW[0], L.fogged(SAUCER_SHADOW[1], q)
+        for apex, colours, first, second in ((bottom, SAUCER_BOT_COLOURS, 0, 1), (top, SAUCER_TOP_COLOURS, 1, 0)):
+            for i in range(SAUCER_RING):
+                p = [apex, ring[(i + first) % SAUCER_RING], ring[(i + second) % SAUCER_RING]]
+                if OBJ.clockwise(*p):
+                    ramp, level = colours[i & 1]
+                    yield p, ramp, L.fogged(level, q)
 
 
 def pair(ramp, level):
@@ -287,7 +352,7 @@ def particles(plume, below):
             yield ([(x, y), (x + 2, y), (x + 2, y + 1), (x, y + 1)],) + colour + (True,)
 
 
-def polygons(camx, camz, camh, yaw, tilt, below, plume=PL.EMPTY, visited=1, shots=NO_SHOTS):
+def polygons(camx, camz, camh, yaw, tilt, below, plume=PL.EMPTY, visited=1, shots=NO_SHOTS, spin=0):
     """Everything of a picture in drawing order: (points, ramp, level)."""
     sx, sy = corners(camx, camz, camh)
     cols = SH.matrix(yaw, tilt)
@@ -319,6 +384,7 @@ def polygons(camx, camz, camh, yaw, tilt, below, plume=PL.EMPTY, visited=1, shot
                     yield pts, ramp, L.fogged(level, q)
         if painted and k == painted[2]:
             yield from pad_number(camx, camz, camh, visited, *painted)
+        yield from saucers(camx, camz, camh, k, spin, q)
         for at, x, y in dots:                   # over their row's tiles, under the nearer ones
             if at == k:
                 yield ([(x, y), (x + 2, y), (x + 2, y + 2), (x, y + 2)],) + SHOT_COLOUR + (True,)
@@ -334,7 +400,7 @@ def start():
     return {"x": F.STARTX << 8, "z": F.STARTZ << 8, "alt": F.STARTALT, "vx": 0, "vz": 0, "vy": 0,
             "yaw": 0, "tilt": 0, "mode": F.LANDED, "timer": 0, "fuel": F.FUEL_MAX, "score": 0, "armed": 0,
             "plume": PL.EMPTY, "rng": PL.SEED, "pad": 0, "visited": 1, "lives": GM.LIVES, "score": 0,
-            "bonus": GM.BONUS, "sub": 0, "win": 0, "emit": 0, "snd": SD.start(), "shots": NO_SHOTS, "cool": 0,
+            "bonus": GM.BONUS, "sub": 0, "win": 0, "emit": 0, "snd": SD.start(), "shots": NO_SHOTS, "cool": 0, "spin": 0,
             "target": next_target(craft_cell(F.STARTX & 0x3FFFF, F.STARTZ & 0x3FFFF), 1)}
 
 
@@ -406,6 +472,7 @@ def arrive(s):
 def tick(state, joy):
     """One video frame of flying (ref/lander_fly.py fly_step without shots)."""
     s = dict(state)
+    spin = (state["spin"] + 1) & 255            # the saucers turn on, whatever else starts anew
     exhaust, fresh = (0, 0, 0), False
     s["sub"] = (s["sub"] + 1) % GM.BONUS_TICKS
     if s["sub"] == 0 and s["bonus"]:
@@ -435,6 +502,7 @@ def tick(state, joy):
     if s["mode"] == F.LANDED:
         arrive(s)
     shot_steps(s, joy)
+    s["spin"] = spin
     return s
 
 
@@ -452,7 +520,8 @@ def picture(state, stats=None):
     """The picture of a state."""
     camh, below = F.view(state)
     return render(F.cam_x(state), F.cam_z(state), camh, state["yaw"], state["tilt"], below=below, stats=stats,
-                  plume=state["plume"], target=state["target"], visited=state["visited"], shots=state["shots"])
+                  plume=state["plume"], target=state["target"], visited=state["visited"], shots=state["shots"],
+                  spin=state["spin"])
 
 
 def hud_image(state):
@@ -533,10 +602,10 @@ def radar(img, camx, camz, target=GM.NONE):
 
 
 def render(camx, camz, camh=L.CAMH, yaw=0, tilt=0, below=SH.BELOW, stats=None, plume=PL.EMPTY, target=GM.NONE,
-           visited=1, shots=NO_SHOTS):
+           visited=1, shots=NO_SHOTS, spin=0):
     img = [[BLACK] * W for _ in range(H)]
     records = [0] * H
-    for pts, ramp, level, *dot in list(polygons(camx, camz, camh, yaw, tilt, below, plume, visited, shots)):
+    for pts, ramp, level, *dot in list(polygons(camx, camz, camh, yaw, tilt, below, plume, visited, shots, spin)):
         colours = pair(ramp, level)
         spans = spans_of(pts)
         for y, left, right in spans:
