@@ -32,6 +32,7 @@ Test releases: v0.1.0 to v0.1.7 on GitHub.
 
 | # | step | done when |
 |---|---|---|
+| 20 | Back to the start screen: the demo's end by the player and Run/Stop + Restore (a game reset, any time) restart the program from a copy of its image in REU bank 2 (about 50 KB at offset `$2000`, DMA back in about 12 ms, then the entry); the start screen then shows its list at once (no pauses, no waiting for the turbo). Needs about 45 bytes of resident code (the restore, the NMI check of Run/Stop) while the free bytes are in pieces (region 1 12, region 2 2, stack page 3, page 2 7, `$0478` 8): free memory first, e.g. a shared table-driven REU transfer for the demo's tape and the restore (step 19) | PLAN only, not started |
 | 18 | Bigger explosion | needs memory (see 19) |
 | 19 | Free memory for 18 (regions: region 1 has 13 bytes, region 2 3, the stack page keeps 33 bytes for the stack (deepest seen 16), page 3 is full; 13 took `hnum` to the stack page and `habs`, `altcol` to page 3) | `.cerror` passes with room left |
 
