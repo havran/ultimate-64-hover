@@ -23,7 +23,7 @@ reference, then ue2emu and the real Ultimate.
 | 13 | HUD rework: one text row over the picture (lives, `PLATFORMS`, `SCORE`), two under it (`FUEL` and a 35-cell gauge to the right edge; `ALT` green / yellow / red towards 0, `HSP`, `VSP`); 10 new letters (42 characters), picture rows 62-193 | py65 (quick, PAL + NTSC); the real Ultimate: uploaded, the user has not confirmed yet |
 | 14 | The pad number painted in the middle of the pad (24 x 65 units, 36 from the left edge, 15 from the near and far edge); a craft standing on the pad hides most of it, in the air it is whole | py65 (quick, PAL), ue2emu (start of a game, PAL); the real Ultimate: uploaded, the user has not confirmed yet |
 
-Test releases: v0.1.0 to v0.1.5 on GitHub.
+Test releases: v0.1.0 to v0.1.6 on GitHub.
 
 ## Next (asked for)
 
