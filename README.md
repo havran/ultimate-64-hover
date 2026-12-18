@@ -50,11 +50,14 @@ One hand on the joystick, the other on the E key.
   enemies. They come in three sizes, they are solid (flying into one is a crash, which ends in an
   explosion) and three shots bring one down; they are back after the next crash. A saucer shot down
   scores 300 (the small ones, the hardest to hit), 200 or 100 (the biggest).
-- The radar's dots point to the nearest pad not visited yet. The nine numbers in the bar at the
-  top show which pads are done (green) and which are not (red); the next one is framed.
-- Land on a pad, gently and nearly level; anything else is a crash. The two speeds in the bar are
-  green when they are low enough to touch down.
-- Standing on a pad fills the tank. The fuel gauge is at the bottom.
+- The radar's dots point to the nearest pad not visited yet. The nine numbers in the top row
+  (`PLATFORMS 123456789`) show which pads are done (green) and which are not (red); the next one is white.
+- Land on a pad, gently and nearly level; anything else is a crash. In the bottom row `ALT` is the
+  height over the ground under the craft (0 = standing), green high up, yellow and then red as it
+  nears 0; the two speeds (`HSP` sideways, `VSP` up or down) are green when they are low enough to
+  touch down.
+- Standing on a pad fills the tank. The fuel gauge (`FUEL`, all the way to the right edge) is in the
+  second row from the bottom.
 - A new pad scores 100, plus the fuel left, plus a bonus for being quick. You have three lives.
   The score has five digits (it wraps at 65536).
 - **Demo**: press **D** on the start screen and the craft flies itself: it shoots the saucers on its
@@ -67,8 +70,8 @@ One hand on the joystick, the other on the E key.
 
 **Picture.** 320 x 132 pixels, each in any of the 16 colours, and no bitmap mode or sprite of the
 VIC-II: the CPU writes the background colour register in step with the raster beam, one raster
-line a row. This is what the 64 MHz turbo is for. The bar above the picture and the fuel gauge
-under it are ordinary VIC text in the game's own characters (34 hires characters, redrawable in X64 IDE);
+line a row. This is what the 64 MHz turbo is for. The text row above the picture and the two
+under it are ordinary VIC text in the game's own characters (42 hires characters, redrawable in X64 IDE);
 while the picture runs, `$d011` is rewritten every line so that no bad line stops the CPU. There is
 one picture buffer (`$4000-$cfff`, a page a row: 160 bytes of pixels, two pixels a byte, then up to
 32 span records). Nothing in the landscape reaches its top 12 rows, so they are not shown and hold
@@ -94,7 +97,8 @@ colours, and the craft crashes into them.
 **Craft.** A flat shaded model of polygons in the same picture, hidden by nearer land; its exhaust
 is particles. The physics (thrust, gravity, drag) runs at 50 steps a second.
 
-**Around the view.** The bar (lives, speeds, pads, score) above, the fuel gauge below, a
+**Around the view.** One text row above the picture (`lives  PLATFORMS 1..9  SCORE 00000`) and two under
+it (`FUEL [gauge]` and `ALT 000   HSP 040   VSP ^015`), a
 radar in the top left corner copied straight from the REU, and three SID voices: engine, warnings
 and tunes.
 
@@ -112,7 +116,7 @@ and the assembler version has to match it pixel for pixel.
 | `objects.asm` | trees, houses, towers, rocks | `objects.py` |
 | `saucers.asm`, `saucer_hit.asm` | spinning saucers over the land, crashing into them, shooting them down | `ref_land.py` |
 | `flight.asm`, `plume.asm` | physics, exhaust | `ref_land.py` |
-| `mission.asm` | pads, score, bar, fuel gauge | `mission.py` |
+| `mission.asm` | pads, score, the text rows | `mission.py` |
 | `lowcode.asm` | code in the stack's page and in page 3: the saucer's points, the demo's tape player | `test_land.py` |
 | `demo_pilot.py` | the autopilot that records `demo.tape` | |
 | `start.asm` | the start screen: what the machine is; the display's waits for NTSC | `test_start.py` |

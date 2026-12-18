@@ -29,17 +29,17 @@ import ref_land as G  # noqa: E402
 
 L, SH = G.L, G.SH
 NTSC = "--ntsc" in sys.argv         # the machine in NTSC: lines of 65 cycles, 263 of them
-LINE, TOPLINE = (65 if NTSC else 63) * 63, 67
+LINE, TOPLINE = (65 if NTSC else 63) * 63, 62
 FRAME = 263 if NTSC else 312        # raster lines of a video frame
 FIRSTROW = G.GM.HUD_H               # the rows above are not shown: code and tables lie in their pages
 LINES = G.H - FIRSTROW
 IRQLINE = TOPLINE - 7
-TEXT_ROWS_AT = (51, 59)             # the bar's two text rows start here (bad lines as usual)
-TEXT_ABOVE_END = 60                 # from here to the gauge's row no bad line
-TEXT_BELOW = 203                    # the gauge's text starts here: four lines under the picture
+TEXT_ROWS_AT = (51,)                # the text row over the picture starts here (bad lines as usual)
+TEXT_ABOVE_END = 52                 # from here to the first text row under the picture no bad line
+TEXT_BELOW = 195                    # the two text rows under the picture start here: a line under it
 # what one display leaves of a frame
 FREE = LINE * (FRAME - (TOPLINE + LINES + 1 - IRQLINE))
-FIRST_PIXEL = (67, 1062)            # raster line and cycle of the picture's first write
+FIRST_PIXEL = (TOPLINE, 1062)            # raster line and cycle of the picture's first write
 # a bad line can begin anywhere in these cycles of a raster line (cycle 0 here is about the VIC's first)
 BADLINE_FROM, BADLINE_TO = 600, 3600
 UP, DOWN, LEFT, RIGHT, FIRE = 1, 2, 4, 8, 16
@@ -632,7 +632,13 @@ def check_badlines(before, writes):
     what $d011 is left at. (The writes' lines count on over the frames: the first interrupt after the
     start is taken late, and waits for the next frame's picture.)"""
     frame = writes[-1][0] // FRAME * FRAME
+    # (A display whose interrupt was taken late, only the first one, writes $d011 in the frame before its
+    # picture, and until the lines of the lock bad lines may happen there. Not checked in that one picture.)
+    late = [w for w in writes if w[0] < frame]
+    assert len(late) <= 1 and all(v == 0x18 | TOPLINE & 7 for _, _, v in late), late
     for line in TEXT_ROWS_AT + tuple(range(TEXT_ABOVE_END, TEXT_BELOW + 1)):
+        if late and line < TOPLINE - 5:
+            continue
         seen = {([before] + [v for at, c, v in writes if (at, c) < (frame + line, BADLINE_FROM)])[-1]}
         seen |= {v for at, c, v in writes if at == frame + line and BADLINE_FROM <= c < BADLINE_TO}
         if line < TEXT_BELOW and line not in TEXT_ROWS_AT:
@@ -656,6 +662,7 @@ def whole_program(pictures, phase, joy):
     ticks = []                                           # of the world, picture by picture
     flag, inside, writes, shown, last = False, False, [], [], phase
     drawing, longest, cut, held = None, 0, 0, False
+    low_sp = 255                        # the stack's deepest point: the code in its page ends at STACK_LOW
     videoframes = 2 * pictures
     scroll, scrolls = 0x1B, []          # $d011 as the program left it, and every write of the display's
     while len(shown) < videoframes:
@@ -676,6 +683,7 @@ def whole_program(pictures, phase, joy):
             inside, writes, stamps = True, [], []
             cut += drawing is not None
         pc = mpu.pc
+        low_sp = min(low_sp, mpu.sp)
         if not inside:
             if pc == labels["main_loop"]:
                 if not held:
@@ -715,6 +723,8 @@ def whole_program(pictures, phase, joy):
             scrolls = []
             assert got in want, "video frame %d shows no complete picture of the flight" % len(shown)
             shown.append(want[got])
+    print("    the stack went down to $01%02x; the code in its page ends at $01%02x" % (low_sp, labels["low1_top"] & 255))
+    assert low_sp >= (labels["low1_top"] & 255) + 16, "the stack comes within 16 bytes of the code in its page"
     empty = shown.count(-1)
     seen = shown[empty:]
     runs = [seen.count(t) for t in sorted(set(seen))]

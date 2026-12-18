@@ -1,8 +1,8 @@
 """Write art/hud.web64proj, an X64 IDE project with the game's text characters, to draw them there.
 
-The project holds the character set (spec: mega/mission.py), a 40 x 25 map with the bar and the fuel
-gauge as the game shows them and every character once more below, and a small program that puts the
-map on the screen. An existing file is kept (it may hold drawings) unless --force is given.
+The project holds the character set (spec: mega/mission.py), a 40 x 25 map with the text rows as
+the game shows them and every character once more below, and a small program that puts the map on
+the screen. An existing file is kept (it may hold drawings) unless --force is given.
 """
 import base64
 import json
@@ -20,10 +20,10 @@ def characters():
     """[(bytes, name)] without repeats, the blank first: the project's character codes."""
     named = [(GM.BLANK, "blank")]
     for d in range(len(GM.GLYPHS)):
-        named.append((GM.digit_char(d), "digit %s" % (str(d) if d < 10 else ("left", "right", "up", "down")[d - 10])))
+        named.append((GM.digit_char(d), "digit %s" % (str(d) if d < 10 else ("up", "down")[d - 10])))
     named += [(c, "ship " + half) for c, half in zip(GM.ship_chars(), ("left", "right"))]
     named += [(GM.square_char(n), "square %d" % n) for n in range(1, 10)]
-    named += [(GM.letter_char(i), "letter " + "FUEL"[i]) for i in range(len(GM.LETTERS))]
+    named += [(GM.letter_char(i), "letter " + GM.LETTER_NAMES[i]) for i in range(len(GM.LETTERS))]
     named += [(GM.bar_char(k), "gauge %d of 4" % k) for k in range(1, 5)]
     out = {}
     for char, name in named:
@@ -39,11 +39,10 @@ def screen(chars):
     def put(at, char, colour):
         codes[at], colours[at] = code[char], colour
 
-    # the bar on row 0 and the gauge on row 19, as they lie in the game
-    cells = GM.hud_cells(visited=1 | 8, target=1, lives=3, score=1234, vx=900, vz=0, vy=-80, fuel=21000)
+    # the first row on row 0 and the other two on rows 18 and 19, as they lie in the game
+    cells = GM.hud_cells(visited=1 | 8, target=1, lives=3, score=1234, vx=900, vz=0, vy=-80, fuel=10000, alt=42)
     for i, (char, colour) in enumerate(cells):
-        if i < 40 or i >= 80:
-            put(i if i < 40 else 19 * 40 + i - 80, char, colour)
+        put(i if i < 40 else 18 * 40 + i - 40, char, colour)
     # every character once more, to draw on
     for d in range(len(GM.GLYPHS)):
         put(4 * 40 + 1 + 2 * d, GM.digit_char(d), GM.WHITE)
@@ -53,7 +52,7 @@ def screen(chars):
     for k, (char, colour) in enumerate(zip(GM.ship_chars(), (GM.WHITE, GM.SHADE))):
         put(11 * 40 + 1 + k, char, colour)
     for i in range(len(GM.LETTERS)):
-        put(11 * 40 + 5 + i, GM.letter_char(i), GM.WHITE)
+        put((11 + i // 8) * 40 + 5 + i % 8, GM.letter_char(i), GM.WHITE)
     for k in range(4):
         put(13 * 40 + 1 + 2 * k, GM.bar_char(k + 1), GM.GREEN)
     return codes, colours

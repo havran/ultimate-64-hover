@@ -43,7 +43,7 @@ JOY     = 1
 CRAFT   = 1
 
 LINES   = SCRBOT - FIRSTROW
-TOPLINE = 67
+TOPLINE = 62
 LINECYC = 3969          ; a raster line of PAL, 63 cycles of 63 CPU cycles; NTSC's 65: start.asm
 X0WAIT  = 1036
 LINEWAIT = 502 - 11     ; less the write of $d011 in every line (engine.asm)
@@ -621,6 +621,7 @@ scrylo  = $0300                 ; (kept out of the program: it is written before
 scrxlo  .fill NCRAFT + C_NVERT + 4, 0
 scrxhi  .fill NCRAFT + C_NVERT + 4, 0
 
+region1_end
         .cerror * > $4000 - 8 * HUD_CHARS, "the code runs into the character set"
         .fill $4000 - 8 * HUD_CHARS - *, 0
         .include "land_font.inc"        ; the VIC's characters, up to $3fff
@@ -737,6 +738,11 @@ low_init
         inx
         cpx #low1_end - low1_load
         bne -
+        ldx #low3_end - low3_load - 1
+-       lda low3_load,x
+        sta LOW3,x
+        dex
+        bpl -
         lda #0
         sta tp_cnt
         sta tp_lo

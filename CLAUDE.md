@@ -42,8 +42,8 @@ The game lives in `mega/`; the root folder holds earlier stages (cube, ships, sp
 
 ## How the game works (mega/land.asm)
 - **Picture**: 320 x 132, any of 16 colours per pixel, no bitmap mode and no sprites: the CPU
-  writes `$D021` in step with the raster beam, a row per raster line. Text rows above/below the
-  picture (HUD bar, fuel gauge) are ordinary VIC text with the game's own 34 hires characters.
+  writes `$D021` in step with the raster beam, a row per raster line. One text row above and two below the
+  picture (score row; FUEL gauge; ALT, HSP, VSP; picture lines 62-193, lower rows from line 195) are ordinary VIC text with the game's own 42 hires characters.
 - **Rendering** between two displays, one buffer: phase 1 transforms and walks polygon edges into
   per-row span lists (no visible byte changes); phase 2, right after a display, clears the last
   picture's spans and fills the new ones. Flat shading with checkerboard half steps, painter's
@@ -64,19 +64,19 @@ The game lives in `mega/`; the root folder holds earlier stages (cube, ships, sp
 | address | what |
 |---|---|
 | `$02-$FF` | zero page variables |
-| `$0100-$019F` | stack page: resident code `lowcode.asm` (demo_in, sc_hurt), copied at start; the stack needs ~20 B |
+| `$0100-$01D5` | stack page: resident code `lowcode.asm` (demo_in, sc_hurt, hnum), copied at start; the stack has `$01D6-$01FF` (deepest seen: 14 B, test_land asserts 16 B of room) |
 | `$0200` | row span counts; `$02A0` world STAGE; `$02C0` saucers; `$02F3` demo variables |
-| `$0300` | `scrylo` / LINEB; `$03C9-$03FF` free for copied code |
+| `$0300` | `scrylo` / LINEB; `$03C9-$03FF` code copied by `low_init` (habs, altcol; full) |
 | `$0400-$047F` | text screen (3 rows); `$0480-$07FF` tables (copied from `low_load`) |
 | `$0801-$3EEF` | BASIC stub `SYS2061`, code and tables (region 1) |
-| `$3EF0-$3FFF` | HUD character set (VIC bank 0, `$D018 = $1E`) |
+| `$3EB0-$3FFF` | HUD character set, 42 characters (VIC bank 0, `$D018 = $1E`); `HUD_CHARS` moves the start |
 | `$4000-$CFFF` | picture buffer, a page a row: 160 bytes of pixels (2 a byte), then span records. Rows 0-11 (`$4000-$4BFF`) are never shown: code region 2 (up to `prog_end`). At load time the rest holds one-time data that `start_up` copies away (tables, world data, drawing code, start screen, demo tape) before the first clear |
 | `$D000-$DFFF` | I/O; RAM under it (`$01 = $34` while drawing): `$D000` heights of the 16 x 16 tile window, `$D100` its pad flags, `$D200` exhaust, `$D278` drawing code |
 | `$E000` | slope table; `$F000-$FAFF` multiply and 1/z tables (last pages: span patterns) |
 | `$FD00-$FF5F` | per-row extents (oldmin, oldmax, innl, innr); `$FF60-$FFF9` rectangles |
 | REU | bank 0 coarse heights, bank 1 radar rows, bank 2 demo tape |
 
-Memory is **full**: region 2 has ~27 B left, region 1 a few bytes (check `.cerror` messages and
+Memory is **full**: region 2 has ~33 B left, region 1 7 B (check `.cerror` messages and
 `mega/land.lbl`). New resident code goes to the stack page or page 3 (copied by `start_up`).
 Copy loops for blocks over 128 bytes must count up (`bpl` fails past 128).
 

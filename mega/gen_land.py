@@ -144,14 +144,12 @@ def main():
                         ("GK_DGREY", game.DGREY), ("GK_SHADE", game.SHADE), ("GK_TEXT", game.TEXT_W * game.TEXT_ROWS),
                         ("GK_LIFE_COL", game.LIFE_COL), ("GK_SIDE_COL", game.SIDE_COL),
                         ("GK_SQUARE_COL", game.SQUARE_COL), ("GK_VERT_COL", game.VERT_COL),
-                        ("GK_SCORE_COL", game.SCORE_COL),
-                        ("GK_LABEL_AT", 2 * game.TEXT_W + game.LABEL_COL),
-                        ("GK_BAR_AT", 2 * game.TEXT_W + game.BAR_COL), ("GK_BAR_CELLS", game.BAR_CELLS),
-                        ("GK_LEFT", game.LEFT_GLYPH), ("GK_RIGHT", game.RIGHT_GLYPH), ("GK_UP", game.UP_GLYPH),
+                        ("GK_SCORE_COL", game.SCORE_COL), ("GK_ALT_COL", game.ALT_COL), ("GK_ALT_YELLOW", game.ALT_YELLOW), ("GK_ALT_RED", game.ALT_RED),
+                        ("GK_BAR_AT", game.BAR_COL), ("GK_BAR_CELLS", game.BAR_CELLS), ("GK_UP", game.UP_GLYPH),
                         ("GK_DOWN", game.DOWN_GLYPH), ("DIGIT_RED", roof), ("DIGIT_GREEN", land)):
         out.append("%s = %d" % (name, value))
     assert game.NONE == 255 and game.WIN_TICKS < 256 and len(G.PADS) == 9 and game.SCORE_DIGITS == 5
-    assert G.RADAR_Y == game.HUD_H and game.BAR_CELLS * 8 == F.FUEL_MAX >> 6
+    assert G.RADAR_Y == game.HUD_H and game.gauge_cells(F.FUEL_MAX) == 4 * game.BAR_CELLS and game.BAR_COL + game.BAR_CELLS == 2 * game.TEXT_W
     # the character set: the blank is character $ff (its last byte, $3fff, is what the VIC shows where
     # it has no row), the others lie right under it
     chars = sorted(game.all_chars() - {game.BLANK}) + [game.BLANK]
@@ -161,7 +159,6 @@ def main():
     out.append(bytes_block("gd", [code[game.digit_char(d)] for d in range(len(game.GLYPHS))]))
     out.append(bytes_block("gship", [code[c] for c in game.ship_chars()]))
     out.append(bytes_block("gsq", [code[game.square_char(n)] for n in range(1, 10)]))
-    out.append(bytes_block("gfuel", [code[game.letter_char(i)] for i in range(len(game.LETTERS))]))
     out.append(bytes_block("gbar", [0] + [code[game.bar_char(k)] for k in range(1, 5)]))
     hud = [[]]                                              # tables of the game
     spawns = [[(base + ((p[k] - G.PADS[0][k]) << 8)) & (G.POS_MASK >> 8) for p in G.PADS]
@@ -206,7 +203,12 @@ def main():
     assert len(G.RADAR_DOTS) == 3
     write("land.inc", out)
     by_name = {block.split()[0]: block for block in low}
-    screen = "textscreen\n        .fill 128, %d" % code[game.BLANK]      # the VIC's text screen at $0400
+    # the VIC's text screen at $0400: the words that never change, blank elsewhere
+    text_cells = [code[game.BLANK]] * 128
+    for at, word in game.WORDS:
+        for i, name in enumerate(word):
+            text_cells[at + i] = code[game.letter(name)]
+    screen = "textscreen\n" + "\n".join("        .byte %s" % ", ".join(map(str, text_cells[i:i + 16])) for i in range(0, 128, 16))
     write("land_low.inc", [screen] + [by_name.pop(name) for name in ("pidtab", "sintab", "fract", "c_litpat")])
     assert not by_name
 

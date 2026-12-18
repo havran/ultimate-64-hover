@@ -125,8 +125,9 @@ game_arrive
 adone   rts
 
 ; ------------------------------------------------------------ the text around the picture
-; The game's own characters (spec: hud_cells in mega/mission.py): the screen's rows 0 and 1 are the
-; bar, row 2 the gauge. The colours that never change are set once (land.asm, copy_rects).
+; The game's own characters (spec: hud_cells in mega/mission.py): the screen's row 0 is over the
+; picture, rows 1 and 2 under it. The words and the colours that never change are set once (the
+; screen's first image is textscreen, the colours are copy_rects').
 SCREEN  = $0400                 ; the first 128 bytes of the tables' page hold the three rows
 COLOUR  = $d800
 
@@ -137,12 +138,6 @@ hud_update
         jmp hud_speed
 +       lda #0
         sta m_dirty
-        ldx #3                  ; "FUEL"
--       lda gfuel,x
-        sta SCREEN + GK_LABEL_AT,x
-        dex
-        bpl -
-
         ldx #GK_LIVES - 1       ; the craft left, two characters each
         ldy #2 * (GK_LIVES - 1)
 hlife   cpx m_lives
@@ -160,7 +155,7 @@ hlnext  dey
         dex
         bpl hlife
 
-        ldx #NPADS - 1          ; the nine numbers, a character in every other cell
+        ldx #NPADS - 1          ; the nine numbers, side by side
 hsquare lda m_visited           ; red, green once visited, white the target
         and bitlo,x
         bne hsgreen
@@ -174,13 +169,10 @@ hsgreen lda #GK_GREEN
         bne +
         lda #GK_WHITE
 +       sta hbits
-        txa
-        asl a
-        tay                     ; its column
         lda gsq,x
-        sta SCREEN + GK_SQUARE_COL,y
+        sta SCREEN + GK_SQUARE_COL,x
         lda hbits
-        sta COLOUR + GK_SQUARE_COL,y
+        sta COLOUR + GK_SQUARE_COL,x
         dex
         bpl hsquare
 
@@ -192,8 +184,21 @@ hsgreen lda #GK_GREEN
         ldx #0
         jsr hnum
 
-; the speeds: green while the craft may land with them
+; the height over the ground, then the speeds: green while the craft may land with them
 hud_speed
+        sec
+        lda f_alt + 1
+        sbc f_gfloor
+        bcs +
+        lda #0
++       sta hsrc
+        tay
+        jsr altcol              ; (lowcode.asm)
+        lda #0
+        sta hcount
+        ldy #GK_ALT_COL
+        ldx #2
+        jsr hnum
         ldx #f_vz - f_vel       ; the faster one sideways
         jsr habs
         lda hsrc
@@ -216,7 +221,7 @@ hud_speed
         lda #>F_LANDVH
         sbc hcount
         jsr hcolour
-        ldx #4
+        ldx #2
 -       sta COLOUR + GK_SIDE_COL,x
         dex
         bpl -
@@ -225,11 +230,7 @@ hud_speed
         ror hsrc
         dex
         bne -
-        lda gd + GK_LEFT        ; "<>"
-        sta SCREEN + GK_SIDE_COL
-        lda gd + GK_RIGHT
-        sta SCREEN + GK_SIDE_COL + 1
-        ldy #GK_SIDE_COL + 2
+        ldy #GK_SIDE_COL
         ldx #2
         jsr hnum
 
@@ -259,33 +260,9 @@ hud_speed
         ror hsrc
         ldy #GK_VERT_COL + 1
         ldx #2
+        jmp hnum
 
-; the number in hsrc / hcount from the power of ten X on, from the bar's column Y on
-hnum    stx hn
-        lda #255
-        sta hdig                ; the digit
--       inc hdig
-        ldx hn
-        sec
-        lda hsrc
-        sbc pow_lo,x
-        sta hbits
-        lda hcount
-        sbc pow_hi,x
-        bcc +
-        sta hcount
-        lda hbits
-        sta hsrc
-        bcs -
-+       ldx hdig
-        lda gd,x
-        sta SCREEN,y
-        iny
-        ldx hn
-        inx
-        cpx #5
-        bne hnum
-        rts
+; hnum (in the stack page), habs and altcol (in page 3): lowcode.asm
 
 ; A = green with the carry set, else red
 hcolour lda #GK_GREEN
@@ -293,27 +270,22 @@ hcolour lda #GK_GREEN
         lda #GK_RED
 +       rts
 
-; hsrc / hcount = |velocity at f_vel + X|
-habs    lda f_vel,x
-        sta hsrc
-        lda f_vel + 1,x
-        sta hcount
-        bpl +
-        sec
-        lda #0
-        sbc hsrc
-        sta hsrc
-        lda #0
-        sbc hcount
-        sta hcount
-+       rts
-
 ; the gauge: a cell for every 512 of fuel, the last one in quarters (a last drop still shows)
 fuel_gauge
         lda f_fuel
         asl a
         lda f_fuel + 1
-        rol a                   ; fuel >> 7: 0 .. 128 quarter cells
+        rol a                   ; fuel >> 7: 0 .. 128
+        sta hbits
+        lsr a
+        lsr a
+        lsr a
+        lsr a
+        sta hdig                ; and its 16th ...
+        lsr a
+        clc
+        adc hdig                ; ... and 32nd more: 0 .. 140 quarter cells
+        adc hbits
         bne gset
         lda f_fuel
         ora f_fuel + 1

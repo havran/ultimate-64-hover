@@ -593,9 +593,10 @@ def picture(state, stats=None):
 
 
 def hud_image(state):
-    """The text around the picture: 24 lines of 320 colours, the bar's 16 and the gauge's 8."""
+    """The text around the picture: 24 lines of 320 colours, the first row's 8 over the picture, the others' 16 under it."""
+    alt = GM.height(state["alt"] >> 8, F.ground_height(state) + F.GEAR)
     return GM.cells_image(GM.hud_cells(state["visited"], state["target"], state["lives"], state["score"],
-                                       state["vx"], state["vz"], state["vy"], state["fuel"]))
+                                       state["vx"], state["vz"], state["vy"], state["fuel"], alt))
 
 
 def spans_of(pts):

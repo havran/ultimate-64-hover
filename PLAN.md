@@ -20,6 +20,7 @@ reference, then ue2emu and the real Ultimate.
 | 10 | Saucers: three sizes, spinning, solid, shot down by 3 hits; explosion on a crash | py65, real Ultimate |
 | 11 | Points 300 / 200 / 100 (small / medium / big saucer), 5-digit score | py65, real Ultimate |
 | 12 | Demo (D on the start screen): autopilot tape in the REU, shoots saucers, lands on all pads | py65, ue2emu, real Ultimate |
+| 13 | HUD rework: one text row over the picture (lives, `PLATFORMS`, `SCORE`), two under it (`FUEL` and a 35-cell gauge to the right edge; `ALT` green / yellow / red towards 0, `HSP`, `VSP`); 10 new letters (42 characters), picture rows 62-193 | py65 (quick, PAL + NTSC); the real Ultimate: uploaded, the user has not confirmed yet |
 
 Test releases: v0.1.0 to v0.1.4 on GitHub.
 
@@ -27,11 +28,10 @@ Test releases: v0.1.0 to v0.1.4 on GitHub.
 
 | # | step | done when |
 |---|---|---|
-| 13 | HUD rework. Top: `lives  PLATFORMS 1 2 3 4 5 6 7 8 9  SCORE 00000`. Bottom: `FUEL [bar] ALT 000` and `HSP 040  VSP ^015`. Needs letter characters and a new raster split; memory check first | matches the reference, no shifted rows on the machine |
 | 14 | Pad number painted in the middle of the pad | visible from every side, reference equal |
 | 15 | Fuel gauge: the last lit cell grey instead of black | looks right on the machine |
 | 16 | Bigger explosion | needs memory (see 17) |
-| 17 | Free memory: find space for 13 and 16 (regions are full; stack page and page 3 are used for copied code) | `.cerror` passes with room left |
+| 17 | Free memory for 16 (regions are full: region 1 has 7 bytes, region 2 33, the stack page keeps 42 bytes for the stack (deepest seen 14), page 3 is full; 13 took `hnum` to the stack page and `habs`, `altcol` to page 3) | `.cerror` passes with room left |
 
 ## Later (ideas, not decided yet)
 

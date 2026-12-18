@@ -18,7 +18,7 @@ tp_lo   = DEMOV + 3             ; the next entry in the REU
 tp_hi   = DEMOV + 4
         .cerror DEMOV + 5 > $0300, "the demo's variables do not fit page 2"
 
-DEMO_MAX = 160                  ; bytes of code under the stack's reach
+DEMO_MAX = 214                  ; bytes of code under the stack's reach (the stack's measured depth is 18)
 low1_load
         .logical $0100
 demo_in lda demo
@@ -91,6 +91,71 @@ sc_hurt jsr sd_idx
         bne -
 sc_hurt_out
         rts
+
+; the number in hsrc / hcount from the power of ten X on, from the text's cell Y on (mission.asm)
+hnum    stx hn
+        lda #255
+        sta hdig                ; the digit
+-       inc hdig
+        ldx hn
+        sec
+        lda hsrc
+        sbc pow_lo,x
+        sta hbits
+        lda hcount
+        sbc pow_hi,x
+        bcc +
+        sta hcount
+        lda hbits
+        sta hsrc
+        bcs -
++       ldx hdig
+        lda gd,x
+        sta SCREEN,y
+        iny
+        ldx hn
+        inx
+        cpx #5
+        bne hnum
+        rts
         .cerror * > $0100 + DEMO_MAX, "the demo's code is longer than the stack allows"
+low1_top = *                    ; (the stack lies from here to $01ff)
         .here
 low1_end
+
+; ------------------------------------------------------------ page 3
+; $0300 .. $03c8 are scrylo; the rest of the page is free
+LOW3    = $03c9
+low3_load
+        .logical LOW3
+; hsrc / hcount = |velocity at f_vel + X|
+habs    lda f_vel,x
+        sta hsrc
+        lda f_vel + 1,x
+        sta hcount
+        bpl +
+        sec
+        lda #0
+        sbc hsrc
+        sta hsrc
+        lda #0
+        sbc hcount
+        sta hcount
++       rts
+
+; the colour of ALT's three digits for the height in Y: green, yellow, red towards 0
+altcol  lda #GK_GREEN
+        cpy #GK_ALT_YELLOW
+        bcs +
+        lda #GK_YELLOW
+        cpy #GK_ALT_RED
+        bcs +
+        lda #GK_RED
++       ldx #2
+-       sta COLOUR + GK_ALT_COL,x
+        dex
+        bpl -
+        rts
+        .cerror * > $0400, "the code of page 3 is too long"
+        .here
+low3_end
