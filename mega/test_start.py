@@ -171,7 +171,7 @@ def expect(screen, *parts):
 def main():
     screen, ntsc, starts = run("PAL, all there")
     expect(screen, "VIDEO MODE: PAL", "SYSTEM:     Ultimate 64-II",
-           "TURBO:      Enabled (64 MHz)", "REU:        Enabled", "Press SPACE to start", "E key")
+           "TURBO:      Enabled (64 MHz)", "REU:        Enabled", "Press SPACE to start", "RETURN")
     assert ntsc == 0 and starts
     screen, ntsc, starts = run("NTSC, all there", lines=263, cycles=65)
     expect(screen, "VIDEO MODE: NTSC", "Enabled (64 MHz)", "Press SPACE to start")

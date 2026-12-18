@@ -141,7 +141,7 @@ def main():
                         ("GK_LIVES", game.LIVES), ("GK_BONUS", game.BONUS), ("GK_BONUS_TICKS", game.BONUS_TICKS),
                         ("GK_WIN", game.WIN_TICKS), ("GK_TARGET0", start["target"]), ("GK_WHITE", game.WHITE),
                         ("GK_RED", game.RED), ("GK_GREEN", game.GREEN), ("GK_YELLOW", game.YELLOW),
-                        ("GK_DGREY", game.DGREY), ("GK_SHADE", game.SHADE), ("GK_TEXT", game.TEXT_W * game.TEXT_ROWS),
+                        ("GK_DGREY", game.DGREY), ("GK_CYAN", game.CYAN), ("GK_TEXT", game.TEXT_W * game.TEXT_ROWS),
                         ("GK_LIFE_COL", game.LIFE_COL), ("GK_SIDE_COL", game.SIDE_COL),
                         ("GK_SQUARE_COL", game.SQUARE_COL), ("GK_VERT_COL", game.VERT_COL),
                         ("GK_SCORE_COL", game.SCORE_COL), ("GK_ALT_COL", game.ALT_COL), ("GK_ALT_YELLOW", game.ALT_YELLOW), ("GK_ALT_RED", game.ALT_RED),
@@ -159,7 +159,7 @@ def main():
     out.append(bytes_block("gd", [code[game.digit_char(d)] for d in range(len(game.GLYPHS))]))
     out.append(bytes_block("gship", [code[c] for c in game.ship_chars()]))
     out.append(bytes_block("gsq", [code[game.square_char(n)] for n in range(1, 10)]))
-    out.append(bytes_block("gbar", [0] + [code[game.bar_char(k)] for k in range(1, 5)]))
+    out.append(bytes_block("gbar", [code[game.bar_char(k)] for k in range(0, 5)]))
     hud = [[]]                                              # tables of the game
     spawns = [[(base + ((p[k] - G.PADS[0][k]) << 8)) & (G.POS_MASK >> 8) for p in G.PADS]
               for base, k in ((F.STARTX, 0), (F.STARTZ, 1))]

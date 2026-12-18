@@ -24,7 +24,7 @@ You need:
 
 Copy the file to the Ultimate (USB or FTP) and choose **Run**. A start screen lists what it
 found (PAL or NTSC, the model, turbo, REU), one line a second, says what to switch on if
-something is missing, and waits for **SPACE** (play) or **D** (the demo, below). The turbo shows a
+something is missing, and waits for **SPACE** (play) or **F1** (the demo, below; it starts by itself after 10 seconds without a key). The turbo shows a
 few seconds after the program starts; the screen waits for it.
 
 PAL: 25 pictures a second. NTSC: 30, with the game at the same speed (there a video frame gets
@@ -36,11 +36,13 @@ Tested on one Ultimate 64-II only (firmware 3.15a, 64 MHz, PAL and NTSC).
 
 | input | what it does |
 |---|---|
-| joystick in port 2, directions | turns the craft that way and tilts it; a tilted craft drifts |
-| joystick **fire** | the engine: up, and it burns fuel |
-| **E** key | shoots the two guns on the wings |
+| joystick in port 2, directions, or keys **W A S D** | turns the craft that way and tilts it; a tilted craft drifts |
+| joystick **fire** or the **=** key | the engine: up, and it burns fuel |
+| **RETURN** | shoots the two guns on the wings |
 
-One hand on the joystick, the other on the E key.
+The stick and the keys work together, so the whole game can be played on the keyboard. (On the real
+machine a pushed stick also selects keyboard columns, so a stick and a key held at the same moment can
+show a phantom key; use one or the other at a time.)
 
 ## How to play
 
@@ -60,9 +62,9 @@ One hand on the joystick, the other on the E key.
   second row from the bottom.
 - A new pad scores 100, plus the fuel left, plus a bonus for being quick. You have three lives.
   The score has five digits (it wraps at 65536).
-- **Demo**: press **D** on the start screen and the craft flies itself: it shoots the saucers on its
-  way and lands on all nine pads (about five and a half minutes). Any joystick move, button or the E key
-  ends it with a new game. The flight is a tape of stick positions in the REU
+- **Demo**: press **F1** on the start screen (or touch no key for 10 seconds) and the craft flies itself: it shoots the saucers on its
+  way and lands on all nine pads (about five and a half minutes), then starts again, over and over. The
+  joystick's **button**, the **=** key or **SPACE** ends it with a new game of your own (moving the stick does not). The flight is a tape of stick positions in the REU
   (`mega/demo.tape`, made by `mega/demo_pilot.py` on the reference, so it is exactly what the
   reference does).
 

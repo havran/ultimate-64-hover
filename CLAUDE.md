@@ -43,7 +43,7 @@ The game lives in `mega/`; the root folder holds earlier stages (cube, ships, sp
 ## How the game works (mega/land.asm)
 - **Picture**: 320 x 132, any of 16 colours per pixel, no bitmap mode and no sprites: the CPU
   writes `$D021` in step with the raster beam, a row per raster line. One text row above and two below the
-  picture (score row; FUEL gauge; ALT, HSP, VSP; picture lines 62-193, lower rows from line 195) are ordinary VIC text with the game's own 42 hires characters.
+  picture (score row; FUEL gauge; ALT, HSP, VSP; picture lines 62-193, lower rows from line 195) are ordinary VIC text with the game's own 43 characters (hires; the gauge's 5 are multicolour, `$D016 = $D8`, `$D022` dark grey).
 - **Rendering** between two displays, one buffer: phase 1 transforms and walks polygon edges into
   per-row span lists (no visible byte changes); phase 2, right after a display, clears the last
   picture's spans and fills the new ones. Flat shading with checkerboard half steps, painter's
@@ -52,13 +52,13 @@ The game lives in `mega/`; the root folder holds earlier stages (cube, ships, sp
   tile window in view is made while flying (bilinear + noise, flat pads). Trees, houses, towers,
   rocks and saucers come from a hash of each 4 x 4 block, not from stored data. Nine 3 x 3 pads.
 - **Craft**: polygon model in the same picture, exhaust particles, physics at 50 steps/s. Joystick
-  turns/tilts, fire = engine, E key = guns. Saucers: 3 sizes, 3 hits, points small 300 / medium
+  turns/tilts (or W A S D), fire or `=` = engine, RETURN = guns. Saucers: 3 sizes, 3 hits, points small 300 / medium
   200 / big 100. Score 16-bit, 5 digits. The HUD redraws only when `m_dirty` is set.
-- **Demo**: D on the start screen. A tape of (stick bits, tick count) pairs (`mega/demo.tape`,
+- **Demo**: F1 on the start screen, or 10 s without a key there. A tape of (stick bits, tick count) pairs (`mega/demo.tape`,
   made by `mega/demo_pilot.py` on the reference) is copied to REU bank 2 at start; `demo_in`
   replays it. Any real input or the tape's end starts a new game.
 - **Start screen** (`start.asm`): detects PAL/NTSC, Ultimate, turbo and REU, shows a checklist,
-  waits for SPACE (or D).
+  waits for SPACE (or F1: the demo; it starts by itself after 10 s without a key).
 
 ## Memory map (land.prg)
 | address | what |
@@ -69,14 +69,14 @@ The game lives in `mega/`; the root folder holds earlier stages (cube, ships, sp
 | `$0300` | `scrylo` / LINEB; `$03C9-$03FF` code copied by `low_init` (habs, altcol; full) |
 | `$0400-$047F` | text screen (3 rows); `$0480-$07FF` tables (copied from `low_load`) |
 | `$0801-$3EEF` | BASIC stub `SYS2061`, code and tables (region 1) |
-| `$3EB0-$3FFF` | HUD character set, 42 characters (VIC bank 0, `$D018 = $1E`); `HUD_CHARS` moves the start |
+| `$3EA8-$3FFF` | HUD character set, 43 characters (VIC bank 0, `$D018 = $1E`); `HUD_CHARS` moves the start |
 | `$4000-$CFFF` | picture buffer, a page a row: 160 bytes of pixels (2 a byte), then span records. Rows 0-11 (`$4000-$4BFF`) are never shown: code region 2 (up to `prog_end`). At load time the rest holds one-time data that `start_up` copies away (tables, world data, drawing code, start screen, demo tape) before the first clear |
 | `$D000-$DFFF` | I/O; RAM under it (`$01 = $34` while drawing): `$D000` heights of the 16 x 16 tile window, `$D100` its pad flags, `$D200` exhaust, `$D278` drawing code |
 | `$E000` | slope table; `$F000-$FAFF` multiply and 1/z tables (last pages: span patterns) |
 | `$FD00-$FF5F` | per-row extents (oldmin, oldmax, innl, innr); `$FF60-$FFF9` rectangles |
 | REU | bank 0 coarse heights, bank 1 radar rows, bank 2 demo tape |
 
-Memory is **full**: region 2 has ~33 B left, region 1 7 B (check `.cerror` messages and
+Memory is **full**: region 2 has ~3 B left, region 1 13 B (check `.cerror` messages and
 `mega/land.lbl`). New resident code goes to the stack page or page 3 (copied by `start_up`).
 Copy loops for blocks over 128 bytes must count up (`bpl` fails past 128).
 

@@ -29,7 +29,9 @@ BONUS, BONUS_TICKS = 200, 8     # the bonus falls by one every so many ticks
 WIN_TICKS = 250                 # this long after the ninth pad a new game starts
 NONE = 255                      # no target
 
-BLACK, WHITE, RED, GREEN, YELLOW, DGREY, SHADE = 0, 1, 2, 5, 7, 11, 12
+BLACK, WHITE, RED, GREEN, YELLOW, DGREY = 0, 1, 2, 5, 7, 11
+CYAN = 3                    # the craft icons' right halves: hires colours are 0 .. 7 (light blue, 14, is multicolour)
+MC_DARK, MC_LIT, MC_BIT = 1, 3, 8      # the gauge's multicolour: $d022 is DGREY; colour RAM 8 and up is multicolour
 HALF_HI, QUARTER_HI = F.FUEL_MAX >> 9, F.FUEL_MAX >> 10   # fuel >> 8 under these: yellow, red
 
 # the text around the picture: three rows of 40 cells (one over the picture, two under it), each
@@ -127,9 +129,10 @@ def letter(name):
 
 
 def bar_char(part):
-    """A cell of the gauge with 1 .. 4 of its pixel pairs lit."""
-    line = "#" * (2 * part) + "." * (8 - 2 * part)
-    return hires_char(["." * 8] + [line] * 6 + ["." * 8])
+    """A cell of the gauge in multicolour (colour RAM 8 and up): 0 .. 4 of its four double pixels lit
+    (bits 11: the cell's colour), the others dark grey (bits 01: $d022)."""
+    line = sum(MC_LIT << 6 - 2 * k if k < part else MC_DARK << 6 - 2 * k for k in range(4))
+    return (0,) + (line,) * 6 + (0,)
 
 
 # characters redrawn in X64 IDE (mega/ide_import.py): {the bytes generated here: the drawn ones}.
@@ -152,7 +155,7 @@ def all_chars():
     out.update(ship_chars())
     out.update(square_char(n) for n in range(1, 10))
     out.update(letter_char(i) for i in range(len(LETTERS)))
-    out.update(bar_char(k) for k in range(1, 5))
+    out.update(bar_char(k) for k in range(0, 5))
     return out
 
 
@@ -169,10 +172,11 @@ def speeds(vx, vz, vy):
 
 
 def gauge_cells(fuel):
-    """The gauge's quarter cells lit: 0 .. 140 (fuel >> 7 and its 16th and 32nd more; a last drop shows)."""
+    """The gauge's quarter cells lit: 0 .. 140 (fuel >> 7, its 16th and half of that again, rounded up;
+    a last drop shows)."""
     units = fuel >> 7
     sixteenth = units >> 4
-    return units + sixteenth + (sixteenth >> 1) or int(fuel > 0)
+    return units + sixteenth + (sixteenth + 1 >> 1) or int(fuel > 0)
 
 
 def height(alt, ground):
@@ -191,7 +195,7 @@ def hud_cells(visited, target, lives, score, vx=0, vz=0, vy=0, fuel=F.FUEL_MAX, 
     left, right = ship_chars()
     for i in range(lives):
         cells[LIFE_COL + 2 * i] = (left, WHITE)
-        cells[LIFE_COL + 2 * i + 1] = (right, SHADE)
+        cells[LIFE_COL + 2 * i + 1] = (right, CYAN)
     for at, word in WORDS:
         for i, name in enumerate(word):
             cells[at + i] = (letter(name), WHITE)
@@ -207,7 +211,7 @@ def hud_cells(visited, target, lives, score, vx=0, vz=0, vy=0, fuel=F.FUEL_MAX, 
     full = GREEN if high >= HALF_HI else YELLOW if high >= QUARTER_HI else RED
     for i in range(BAR_CELLS):
         part = max(0, min(4, lit - 4 * i))
-        cells[BAR_COL + i] = (bar_char(part or 4), full if part else DGREY)
+        cells[BAR_COL + i] = (bar_char(part), full | MC_BIT if part else DGREY)
     return cells
 
 
@@ -217,7 +221,11 @@ def cells_image(cells):
     for i, (char, colour) in enumerate(cells):
         row, col = divmod(i, TEXT_W)
         for y, bits in enumerate(drawn(char)):
-            img[8 * row + y][8 * col:8 * col + 8] = [colour if bits & 0x80 >> x else BLACK for x in range(8)]
+            if colour & MC_BIT:                 # multicolour: 00 black, 01 $d022, 10 $d023 (black), 11 the colour
+                pix = [(BLACK, DGREY, BLACK, colour & 7)[bits >> 6 - 2 * k & 3] for k in range(4) for _ in (0, 1)]
+            else:
+                pix = [colour if bits & 0x80 >> x else BLACK for x in range(8)]
+            img[8 * row + y][8 * col:8 * col + 8] = pix
     return img
 
 

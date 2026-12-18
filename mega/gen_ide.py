@@ -49,7 +49,7 @@ def screen(chars):
     for n in range(9):
         put(7 * 40 + 1 + 2 * n, GM.square_char(n + 1), GM.GREEN)
         put(9 * 40 + 1 + 2 * n, GM.square_char(n + 1), GM.RED)
-    for k, (char, colour) in enumerate(zip(GM.ship_chars(), (GM.WHITE, GM.SHADE))):
+    for k, (char, colour) in enumerate(zip(GM.ship_chars(), (GM.WHITE, GM.CYAN))):
         put(11 * 40 + 1 + k, char, colour)
     for i in range(len(GM.LETTERS)):
         put((11 + i // 8) * 40 + 5 + i % 8, GM.letter_char(i), GM.WHITE)
@@ -101,7 +101,7 @@ def project():
     copy += ["    lda cells+$%03x,x\n    sta SCREEN+$%03x,x\n    lda colours+$%03x,x\n    sta COLOR+$%03x,x\n"
              % ((at,) * 4) for at in (0, 0x100, 0x200, 0x2E8)]
     charset_id, map_id = "w64-c64a0001", "w64-c64a0002"
-    palette = {"background": 0, "multicolor1": GM.SHADE, "multicolor2": GM.DGREY, "foreground": GM.WHITE,
+    palette = {"background": 0, "multicolor1": GM.DGREY, "multicolor2": GM.DGREY, "foreground": GM.WHITE,
                "mode": "mono"}
     common = {"dirty": False, "lastCompiledHash": None, "lastPatchedHash": None}
     charset = dict(common, path="assets/chars/hud.chr", name="hud.chr", kind="charset", mode="mono",
@@ -112,7 +112,7 @@ def project():
                           "coloringMethod": "per-cell",
                           "displayProfile": {"version": 1, "mode": "text-hires",
                                              "coloringMethod": "per-cell", "background0": 0,
-                                             "background1": GM.SHADE, "background2": GM.DGREY, "background3": 5,
+                                             "background1": GM.DGREY, "background2": GM.DGREY, "background3": 5,
                                              "foreground": GM.WHITE, "paletteProfile": None},
                           "width": 8, "height": 8, "count": 256, "colors": palette,
                           "characterColors": [used.get(i, GM.WHITE) for i in range(256)],

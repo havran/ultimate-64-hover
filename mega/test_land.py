@@ -157,7 +157,8 @@ def expected(state, stats=None):
 def check_text(machine, state, what):
     """The text rows as the VIC shows them: the screen at $0400, the colour RAM, the characters."""
     mem, io = machine.mem, machine.mem.io
-    assert (io[0x16] & 0x1F, io[0x18] & 0xFE) == (0x08, 0x1E), "%s: the VIC is not set for the text" % what
+    assert (io[0x16] & 0x1F, io[0x18] & 0xFE, io[0x22] & 15) == (0x18, 0x1E, G.GM.DGREY), \
+        "%s: the VIC is not set for the text (multicolour, $d022)" % what
     cells = []
     for i in range(G.GM.TEXT_W * G.GM.TEXT_ROWS):
         at = 0x3800 + 8 * mem[0x400 + i]
@@ -464,7 +465,7 @@ def poses(count):
 
 
 def buttons():
-    """The controls (guns.asm): the joystick's button is the engine, the E key fires the guns."""
+    """The controls (guns.asm): the stick and the keyboard together."""
     machine = build()
     labels, mem, mpu = machine.labels, machine.mem, machine.mpu
     mem[labels["joyinj"]] = 0xFF
@@ -481,16 +482,21 @@ def buttons():
             mpu.step()
         return mem[labels["joyval"]]
 
-    e, space = (1, 6), (7, 4)
-    for way in range(16):                       # every state of the stick's four lines
-        stick = 0xFF & ~way
+    # the keys, in the order of joyval's bits: W up, S down, A left, D right, = the engine, RETURN the guns,
+    # SPACE (bit 6)
+    keys = ((1, 1), (1, 5), (1, 2), (2, 2), (6, 5), (0, 1), (7, 4))
+    # (The stick's lines are the keyboard's columns: pushed together with a key they make phantom keys, as
+    # on the real machine. So the stick and the keys are checked each alone.)
+    for way in range(16):                       # every state of the stick's four lines, with the button or without
         for button in (0, 1):
-            for key in (0, 1):
-                got = joyval(stick & ~(button << 4), [e] if key else [])
-                want = way | button << 4 | key << 5
-                assert got == want, "stick %02x button %d E %d: joyval %02x, not %02x" % (way, button, key, got, want)
-    assert joyval(keys=[space]) == 0, "SPACE does nothing"
-    print("controls: the joystick's button is the engine, the E key the guns")
+            got = joyval(0xFF & ~way & ~(button << 4))
+            assert got == way | button << 4, "stick %02x button %d: joyval %02x" % (way, button, got)
+    for down in range(128):                     # every set of the seven keys
+        got = joyval(0xFF, [k for i, k in enumerate(keys) if down >> i & 1])
+        assert got == down, "keys %02x: joyval %02x" % (down, got)
+    for other in ((1, 6), (0, 0), (7, 0), (2, 1), (7, 7), (0, 4)):    # E, DEL, 1, R, RUN/STOP, F1: nothing
+        assert joyval(keys=[other]) == 0, "the key %s does something" % (other,)
+    print("controls: the stick and W A S D (move), = or the button (engine), RETURN (guns), SPACE (bit 6)")
 
 
 def script(kind, n, state, rnd, held):
@@ -772,24 +778,36 @@ def demo_tape(tape, pictures, what="demo"):
 
 
 def demo_ends():
-    """The end of the tape and a real input both give a new game and clear the flag."""
-    for how in ("tape", "input"):
+    """The end of the tape starts the demo again (a new game, the tape from its start); a move of the stick
+    changes nothing; the button, = or SPACE ends it with a new game of the player's own and clears the flag."""
+    for how in ("tape", "stick", "button", "equals", "space"):
         tape = bytes([FIRE | UP, 6, FIRE, 4]) + (bytes([0, 0]) if how == "tape" else bytes([FIRE, 200]))
         machine = build()
         labels, mem = machine.labels, machine.mem
         mem.reu[2 << 16:(2 << 16) + len(tape)] = tape
         mem[labels["demo"]] = 1
         for n in range(8 if how == "tape" else 3):
-            if how == "input" and n == 2:
-                machine.mem[labels["joyinj"]] = ~FIRE & 0xFF         # the player takes the stick
-            else:
-                machine.mem[labels["joyinj"]] = 0xFF
+            mem[labels["joyinj"]] = 0xFF
+            mem.keys = set()
+            if n == 2:                                  # the player: a move, the button or SPACE
+                if how == "stick":
+                    mem[labels["joyinj"]] = ~UP & 0xFF
+                elif how == "button":
+                    mem[labels["joyinj"]] = ~FIRE & 0xFF
+                elif how == "equals":
+                    mem.keys = {(6, 5)}
+                elif how == "space":
+                    mem.keys = {(7, 4)}
             machine.run_to(labels["phase2"], 5_000_000)
             machine.run_to(labels["frame_done"], 5_000_000)
-        assert mem[labels["demo"]] == 0, "the demo goes on after %s" % how
+        again = how in ("tape", "stick")
+        assert mem[labels["demo"]] == (1 if again else 0), "the demo is wrong after %s" % how
         assert mem[labels["m_visited"]] == 1 and mem[labels["m_lives"]] == 3, how
-        assert how == "input" or mem[labels["f_mode"]] == G.F.LANDED, how
-    print("demo: the end of the tape and a real input both end it with a new game")
+        if how == "tape":                               # the tape was read again from its start
+            assert mem[labels["tp_lo"]] + 256 * mem[labels["tp_hi"]] < 6, "the tape did not start again"
+        if how == "space":                              # (the others hold the engine: the craft lifts off)
+            assert mem[labels["f_mode"]] == G.F.LANDED, how
+    print("demo: the tape's end plays it again; the button or SPACE ends it with a new game; the stick does not")
 
 
 def main():

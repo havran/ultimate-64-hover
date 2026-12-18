@@ -53,6 +53,7 @@ check_machine
         lda #0
         sta st_go
         sta demo
+        sta st_idle
         sta $d020
         sta $d021
 st_pace lda #50                 ; video frames before each line of the check list: a second
@@ -109,9 +110,19 @@ st_wait lda st_go
         bne st_done
         jsr st_space
         beq st_done
-        jsr st_dkey             ; D: the demo, if the machine is fit
+        jsr st_anykey           ; the demo: F1, or no key for about 10 seconds (250 turns of this loop)
+        beq st_quiet
+        lda #0
+        sta st_idle
+        jsr st_dkey             ; F1, if the machine is fit
+        beq st_demo
         bne +
-        lda st_missing
+st_quiet
+        inc st_idle
+        lda st_idle
+        cmp #250
+        bcc +
+st_demo lda st_missing
         bne +
         lda #1
         sta demo
@@ -174,15 +185,25 @@ st_space   lda #$ff
         and #$10
         rts
 
-; Z set while D is down
+; Z set while F1 is down
 st_dkey    lda #$ff
         sta $dc02
         lda #0
         sta $dc03
-        lda #$fb
+        lda #$fe                ; column 0: F1 is its bit 4
         sta $dc00
         lda $dc01
-        and #$04
+        and #$10
+        rts
+
+; Z set while no key is down (all the columns at once)
+st_anykey  lda #$ff
+        sta $dc02
+        lda #0
+        sta $dc03
+        sta $dc00
+        lda $dc01
+        cmp #$ff
         rts
 
 ; until SPACE is up for a frame
@@ -498,6 +519,7 @@ st_vreu lda st_reu
 +       lda st_missing
         bne +
         #st_print st_s_start
+        #st_print st_s_start2
         rts
 +       #st_print st_s_retry
         rts
@@ -640,9 +662,9 @@ st_s_l3     #st_str 5, ST_LABEL, ST_CLBLUE, "SYSTEM:"
 st_s_l4     #st_str 6, ST_LABEL, ST_CLBLUE, "TURBO:"
 st_s_l5     #st_str 7, ST_LABEL, ST_CLBLUE, "REU:"
 st_s_help   #st_str 9, ST_LABEL, ST_CORANGE, "CONTROLS"
-st_s_help2  #st_str 10, ST_LABEL, ST_CLGREY, "Joystick 2  turn and tilt"
-st_s_help3  #st_str 11, ST_LABEL, ST_CLGREY, "Fire        engine, up"
-st_s_help4  #st_str 12, ST_LABEL, ST_CLGREY, "E key       guns"
+st_s_help2  #st_str 10, ST_LABEL, ST_CLGREY, "Stick, WASD  turn and tilt"
+st_s_help3  #st_str 11, ST_LABEL, ST_CLGREY, "Fire, =      engine, up"
+st_s_help4  #st_str 12, ST_LABEL, ST_CLGREY, "RETURN       guns"
 st_s_help5  #st_str 14, ST_LABEL, ST_CGREY, "Visit all nine pads: land gently"
 st_s_help6  #st_str 15, ST_LABEL, ST_CGREY, "and level. A pad refills the tank."
 st_s_pal    #st_str 4, ST_VALUE, ST_CLGREEN, "PAL"
@@ -665,10 +687,12 @@ st_s_fix_t3 #st_str ST_NEXT, ST_LABEL, ST_CGREY, " (64 MHz needs an Ultimate 64-
 st_s_fix_r1 #st_str ST_NEXT, ST_LABEL, ST_CYELLOW, "Menu, C64 and Cartridge Settings:"
 st_s_fix_r2 #st_str ST_NEXT, ST_LABEL, ST_CWHITE, " RAM Expansion Unit: Enabled"
 st_s_fix_r3 #st_str ST_NEXT, ST_LABEL, ST_CGREY, " (the world is kept there)"
-st_s_start  #st_str 24, 5, ST_CLGREEN, "SPACE to play, D for the demo"
+st_s_start  #st_str 24, 5, ST_CLGREEN, "SPACE to play, F1 for the demo"
+st_s_start2 #st_str 22, 5, ST_CGREY, "(the demo starts after 10 s)"
 st_s_retry  #st_str 24, 7, ST_CYELLOW, "Press SPACE to check again"
 
 st_go      .byte 0
+st_idle    .byte 0         ; turns of the wait loop without a key
 st_video   .byte 0
 st_turbo   .byte 0
 st_reu     .byte 0

@@ -9,7 +9,8 @@
 
 ; ------------------------------------------------------------ page 1
 ; The demo: a tape of (stick, ticks) pairs in the REU (bank 2), the stick bits of a tick as buttons
-; would give them. Any real input (or the end of the tape) ends the demo with a new game.
+; would give them. The end of the tape starts it again (a new game, the tape from its start); the
+; joystick's button, "=" or SPACE ends the demo with a new game of the player's own.
 DEMOV   = $02f3
 demo    = DEMOV                 ; 1 while the demo plays
 tp_val  = DEMOV + 1             ; the tape's entry: the stick ...
@@ -18,12 +19,13 @@ tp_lo   = DEMOV + 3             ; the next entry in the REU
 tp_hi   = DEMOV + 4
         .cerror DEMOV + 5 > $0300, "the demo's variables do not fit page 2"
 
-DEMO_MAX = 214                  ; bytes of code under the stack's reach (the stack's measured depth is 18)
+DEMO_MAX = 224                  ; bytes of code under the stack's reach (the stack's measured depth is 18)
 low1_load
         .logical $0100
 demo_in lda demo
         beq demo_out
-        lda joyval              ; a real input: the demo is over
+        lda joyval              ; the button or "=" (bit 4), or SPACE (bit 6): the demo is over
+        and #$50
         bne demo_stop
         lda tp_cnt
         bne demo_have
@@ -50,17 +52,21 @@ demo_in lda demo
         bcc +
         inc tp_hi
 +       lda tp_cnt
-        beq demo_stop           ; no ticks: the end of the tape
+        beq demo_end            ; no ticks: the end of the tape
 demo_have
         dec tp_cnt
         lda tp_val
         sta joyval
 demo_out
         rts
+demo_end
+        sta tp_lo               ; (A is 0) the tape again from its start, and the same new game
+        sta tp_hi
+        beq +
 demo_stop
         lda #0
         sta demo
-        jmp game_new
++       jmp game_new
 
 ; one more hit (an entry that is another block's goes); the third one brings it down: 300, 200, 100
 ; points, and the bar redraws the score

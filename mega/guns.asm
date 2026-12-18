@@ -6,25 +6,21 @@
 
 QSLOT   = NCRAFT + C_NVERT              ; four screen points behind the craft's: a barrel's corners
 
-buttons lda #$fd                        ; column 1 of the keyboard: E is its bit 6
+; The keys, one for each bit of joyval, in the order of the bits: up W, down S, left A, right D, the engine
+; "=", the guns RETURN, and SPACE (bit 6: only the demo asks for it). kcol: what to write to $dc00 to
+; select the key's column, keyrow: its row's bit. The keyboard and the joystick are one input: a line low
+; in either is a bit set.
+buttons ldx #6
+-       lda kcol,x
         sta $dc00
         lda $dc01
-        and #$40
-        beq +
-        lda #$ff
-        bne ++
-+       lda #$df                ; bit 5 low: the guns
-+       sta c_tmp
-        lda #$ff                        ; port A all high: the joystick pulls lines low
-        sta $dc00
-        lda $dc00
-        ora #$e0                ; bit 5 is the key's
-        and c_tmp
-        and joyinj
-        eor #$ff
-        and #$3f
-        sta joyval                      ; bit 0 up, 1 down, 2 left, 3 right, 4 the engine, 5 the guns
-        jmp demo_in                     ; (lowcode.asm) the demo's tape may give it instead
+        and keyrow,x
+        cmp #1                          ; carry: the key is up
+        rol c_tmp                       ; the keys up, bit 0 the last (W)
+        dex
+        bpl -
+        jmp buttons2                    ; (land.asm, the rest: the joystick, in the picture's top rows)
+kcol    .byte $fd, $fd, $fd, $fb, $bf, $fe, $7f
 
 ; ------------------------------------------------------------ the barrels
 ; a line two pixels thick from a barrel's base to its tip (screen points of the craft's model),

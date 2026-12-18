@@ -622,7 +622,7 @@ scrxlo  .fill NCRAFT + C_NVERT + 4, 0
 scrxhi  .fill NCRAFT + C_NVERT + 4, 0
 
 region1_end
-        .cerror * > $4000 - 8 * HUD_CHARS, "the code runs into the character set"
+        .cerror * > $4000 - 8 * HUD_CHARS, "the code runs into the character set by ", * - ($4000 - 8 * HUD_CHARS)
         .fill $4000 - 8 * HUD_CHARS - *, 0
         .include "land_font.inc"        ; the VIC's characters, up to $3fff
 ; from here on in the pages of the landscape's top rows
@@ -632,6 +632,21 @@ region1_end
         .include "land_obj.inc"         ; the objects' tables
         .include "shots.asm"            ; the shots: code and data
         .include "saucer_hit.asm"       ; the saucers are solid
+
+; the rest of buttons (guns.asm): the joystick joins the keys; the bits of joyval: 0 up, 1 down, 2 left,
+; 3 right, 4 the engine (the button or "="), 5 the guns (RETURN), 6 SPACE (nothing but the demo uses it)
+buttons2
+        lda #$ff                ; port A all high: the joystick pulls lines low
+        sta $dc00
+        lda $dc00
+        ora #$e0                ; bit 5 is the key's
+        and c_tmp
+        and joyinj
+        eor #$ff
+        and #$7f
+        sta joyval
+        jmp demo_in             ; (lowcode.asm) the demo's tape may give it instead
+keyrow  .byte $02, $20, $04, $04, $20, $02, $10
 prog_end
         .cerror * > (BUF + HUD_H) * 256, "the program runs into the landscape's rows"
 
@@ -800,7 +815,7 @@ copy_rects
         lda #$0f
         sta $d418
         ; the text around the picture: the digits of the score, the gauge's label and the craft's
-        ; left halves white, their right halves grey, every other cell black until mission.asm
+        ; left halves white, their right halves cyan, every other cell black until mission.asm
         ldx #0
         txa
 -       sta COLOUR,x
@@ -815,11 +830,13 @@ copy_rects
         dex
         bne -
         ldx #2 * (GK_LIVES - 1)
-        lda #GK_SHADE
+        lda #GK_CYAN
 -       sta COLOUR + GK_LIFE_COL + 1,x
         dex
         dex
         bpl -
+        lda #GK_DGREY           ; the gauge's dark: $d022 (multicolour)
+        sta $d022
         lda #0
         sta $d021
         lda $dd02               ; VIC bank 0
@@ -830,7 +847,7 @@ copy_rects
         sta $dd00
         lda #$1e                ; the screen at $0400, the characters at $3800
         sta $d018
-        lda #$c8                ; 40 columns, hires
+        lda #$d8                ; 40 columns, multicolour (only the gauge's cells use it: colour RAM 8 up)
         sta $d016
         lda #$1b                ; text, 25 rows, display on
         sta $d011

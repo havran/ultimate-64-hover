@@ -282,9 +282,8 @@ fuel_gauge
         lsr a
         lsr a
         sta hdig                ; and its 16th ...
-        lsr a
-        clc
-        adc hdig                ; ... and 32nd more: 0 .. 140 quarter cells
+        lsr a                   ; (the carry: the 16th's low bit, rounds the half up)
+        adc hdig                ; ... and half of it more: 0 .. 140 quarter cells
         adc hbits
         bne gset
         lda f_fuel
@@ -298,24 +297,24 @@ gset    tay
         lsr a
         lsr a
         sta hdig                ; the whole cells
-        lda #GK_GREEN
+        lda #GK_GREEN | 8       ; multicolour: the colour RAM from 8 up
         ldy f_fuel + 1
         cpy #GK_HALF
         bcs +
-        lda #GK_YELLOW
+        lda #GK_YELLOW | 8
         cpy #GK_QUARTER
         bcs +
-        lda #GK_RED
+        lda #GK_RED | 8
 +       sta hgcol
         ldx #GK_BAR_CELLS - 1
-gloop   ldy #4                  ; the pixel pairs lit in this cell
+gloop   ldy #4                  ; the double pixels lit in this cell
         cpx hdig
         bcc gfull
         bne gnone
         ldy hbits
         bne gfull               ; a part of a cell
-        ldy #4
-gnone   lda #GK_DGREY           ; an empty cell: all of it, dark
+gnone   ldy #0
+        lda #GK_DGREY           ; an empty cell: all of it, dark grey
         bne gput
 gfull   lda hgcol
 gput    sta COLOUR + GK_BAR_AT,x

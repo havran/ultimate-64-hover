@@ -22,16 +22,18 @@ reference, then ue2emu and the real Ultimate.
 | 12 | Demo (D on the start screen): autopilot tape in the REU, shoots saucers, lands on all pads | py65, ue2emu, real Ultimate |
 | 13 | HUD rework: one text row over the picture (lives, `PLATFORMS`, `SCORE`), two under it (`FUEL` and a 35-cell gauge to the right edge; `ALT` green / yellow / red towards 0, `HSP`, `VSP`); 10 new letters (42 characters), picture rows 62-193 | py65 (quick, PAL + NTSC); the real Ultimate: uploaded, the user has not confirmed yet |
 | 14 | The pad number painted in the middle of the pad (24 x 65 units, 36 from the left edge, 15 from the near and far edge); a craft standing on the pad hides most of it, in the air it is whole | py65 (quick, PAL), ue2emu (start of a game, PAL); the real Ultimate: uploaded, the user has not confirmed yet |
+| 15 | Fuel gauge: the unlit part of the last lit cell is dark grey (the text is in multicolour: `$D016 = $D8`, `$D022` dark grey, the gauge's cells in colour RAM 8 and up; the craft icons' right halves are cyan: a hires character cannot be grey in multicolour, and light blue, 14, is multicolour too) | py65 (quick); the real Ultimate: looks right (the user) |
+| 16 | The demo plays over and over; only the joystick's button, `=` or SPACE ends it (a new game of the player's own); it starts on F1 or by itself after 10 s without a key on the start screen | py65 (quick), the real Ultimate: not looked at yet |
+| 17 | Keyboard controls: W A S D move, `=` the engine, RETURN the guns (the E key no longer does anything); the stick works as before, both together | py65 (quick: every stick, button and key combination), the real Ultimate: not looked at yet |
 
-Test releases: v0.1.0 to v0.1.6 on GitHub.
+Test releases: v0.1.0 to v0.1.7 on GitHub.
 
 ## Next (asked for)
 
 | # | step | done when |
 |---|---|---|
-| 15 | Fuel gauge: the last lit cell grey instead of black | looks right on the machine |
-| 16 | Bigger explosion | needs memory (see 17) |
-| 17 | Free memory for 16 (regions are full: region 1 has 7 bytes, region 2 33, the stack page keeps 42 bytes for the stack (deepest seen 14), page 3 is full; 13 took `hnum` to the stack page and `habs`, `altcol` to page 3) | `.cerror` passes with room left |
+| 18 | Bigger explosion | needs memory (see 19) |
+| 19 | Free memory for 18 (regions: region 1 has 13 bytes, region 2 3, the stack page keeps 33 bytes for the stack (deepest seen 16), page 3 is full; 13 took `hnum` to the stack page and `habs`, `altcol` to page 3) | `.cerror` passes with room left |
 
 ## Later (ideas, not decided yet)
 
