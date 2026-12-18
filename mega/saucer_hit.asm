@@ -124,20 +124,7 @@ sc_ax   ora #0
         rts
 
 ; ------------------------------------------------------------ the damage
-        .section sc_tri         ; (in the drawing's RAM under the I/O: only called with $01 = $34)
-; the table's place of the block (sc_bxm, sc_bz) -> X; Z set if its entry is the block's own
-sd_idx  lda sc_bxm
-        eor sc_bz
-        and #7
-        tax
-        lda sd_b,x
-        cmp sc_bz
-        bne +
-        lda sd_a,x
-        and #63
-        cmp sc_bxm
-+       rts
-        .send sc_tri
+; (sd_idx, the table's place of a block, is in saucers.asm)
 
         .section sc_hole_d
 ; carry set if the saucer being looked at has had three hits

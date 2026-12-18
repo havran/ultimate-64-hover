@@ -41,8 +41,11 @@ barrel1 lda c_rz,x                      ; behind the craft: the base farther tha
 +       txa
         clc
         adc #NCRAFT
-        sta bbase
         tay
+        lda pidtab + SH_BARREL
+        sta tpat
+; a line two pixels thick from point Y to point Y + 1 in the pattern tpat (spec: barrel() in ref_land.py)
+bline   sty bbase
         lda scrxlo + 1,y
         sec
         sbc scrxlo,y
@@ -108,8 +111,6 @@ bcorner ldy bq
         inx
         cpx #4
         bne bcorner
-        lda pidtab + SH_BARREL
-        sta tpat
         ldx #3
 -       txa
         clc

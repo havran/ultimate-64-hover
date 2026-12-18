@@ -123,6 +123,7 @@ def machine_of(prg, labels):
         data = f.read()
     load = data[0] | data[1] << 8
     machine.mem[load:load + len(data) - 2] = list(data[2:])
+    machine.image = (load, data[2:])
     machine.mpu.pc = 0x080D
     return machine
 
@@ -174,7 +175,7 @@ def check_text(machine, state, what):
 
 FIELDS = (("camx", 2), ("camz", 2), ("f_xh", 1), ("f_zh", 1), ("f_pad", 1), ("m_visited", 2), ("m_target", 1), ("m_lives", 1), ("m_score", 2), ("m_bonus", 1), ("m_sub", 1), ("m_win", 1), ("snd_mode", 1), ("snd_vis", 2), ("snd_at", 1), ("snd_left", 1), ("snd_ctrl", 1), ("snd_beep", 1), ("f_xfrac", 1), ("f_zfrac", 1), ("f_alt", 2), ("f_vx", 2), ("f_vz", 2),
           ("f_vy", 2), ("c_yaw", 1), ("c_tilt", 1), ("f_mode", 1), ("f_timer", 1), ("f_fuel", 2),
-          ("sh_cool", 1), ("spin", 1))
+          ("sh_cool", 1), ("spin", 1), ("ex_t", 1), ("ex_bx", 1), ("ex_bz", 1))
 # a shot's arrays: (name, which of its values, the byte)
 SHOT_BYTES = (("sh_xl", 0, 0), ("sh_xh", 0, 8), ("sh_zl", 1, 0), ("sh_zh", 1, 8), ("sh_al", 2, 0),
               ("sh_ah", 2, 8), ("sh_vx", 3, 0), ("sh_vz", 4, 0), ("sh_vyl", 5, 0), ("sh_vyh", 5, 8),
@@ -193,7 +194,8 @@ def fields(state):
             "f_zfrac": state["z"] & 255, "f_alt": state["alt"], "f_vx": state["vx"] & 0xFFFF,
             "f_vz": state["vz"] & 0xFFFF, "f_vy": state["vy"] & 0xFFFF, "c_yaw": state["yaw"],
             "c_tilt": state["tilt"], "f_mode": state["mode"], "f_timer": state["timer"], "f_fuel": state["fuel"],
-            "sh_cool": state["cool"], "spin": state["spin"]}
+            "sh_cool": state["cool"], "spin": state["spin"], "ex_t": state["boom"][0], "ex_bx": state["boom"][1],
+            "ex_bz": state["boom"][2]}
 
 
 def put_shots(machine, state):
@@ -259,6 +261,8 @@ def check_state(machine, state, what):
         got = sum(machine.mem[machine.labels[name] + k] << 8 * k for k in range(size))
         if name == "f_timer" and state["mode"] != G.F.CRASHED:
             continue
+        if name in ("ex_bx", "ex_bz") and not state["boom"][0]:     # (a burst over keeps its place)
+            continue
         assert got == want[name], "%s: %s is %d, want %d" % (what, name, got, want[name])
 
 
@@ -291,7 +295,7 @@ def near_saucer(rnd):
     alt = G.L.HMAP[(tz + 4) & G.L.MASK][tx & G.L.MASK] + rnd.randrange(10, 120)
     out = {}
     if rnd.random() < 0.7:                      # right at one: the craft's tile near the saucer's
-        near = [(c, t, h, k) for k in range(G.L.TILESZ) for c, t, h in G.saucer_tiles(tx, tz, k)]
+        near = [(c, t, h, k) for k in range(G.L.TILESZ) for c, t, h, _ in G.saucer_tiles(tx, tz, k)]
         c, t, h, k = rnd.choice(near)
         ground = G.L.HMAP[(tz + k) & G.L.MASK][t]
         camx = (t - rnd.randrange(-1, 2)) * 256 + rnd.randrange(256)
@@ -308,6 +312,12 @@ def near_saucer(rnd):
             bx, bz = t >> 3 & 63, (tz + k) >> 3 & 63
             sd[(bx ^ bz) & 7] = (bx | rnd.randrange(3) << 6, bz)      # (no hits, one or two)
             out["sd"] = tuple(sd)
+        elif rnd.random() < 0.7:                # shot down, bursting
+            sd = [(rnd.randrange(64), rnd.randrange(64)) for _ in range(8)]
+            bx, bz = t >> 3 & 63, (tz + k) >> 3 & 63
+            sd[(bx ^ bz) & 7] = (bx | 3 << 6, bz)
+            out["sd"] = tuple(sd)
+            out["boom"] = (rnd.randrange(1, G.BOOM_T + 1), bx, bz)
     out.update({"x": camx << 8 & G.POS_MASK, "z": camz << 8 & G.POS_MASK, "alt": alt * 256, "mode": G.F.FLYING})
     return out
 
@@ -331,7 +341,7 @@ def pose(rnd, n):
     state["vx"], state["vz"] = rnd.randrange(-900, 901), rnd.randrange(-900, 901)
     state["vy"] = rnd.randrange(-500, 401)
     state["yaw"], state["tilt"] = rnd.randrange(256), rnd.randrange(0, SH.TILTMAX + 1, SH.TSTEP)
-    state["timer"] = rnd.choice((1, 2, rnd.randrange(1, F.CRASH_FRAMES)))
+    state["timer"] = rnd.choice((1, 2, rnd.randrange(1, F.CRASH_FRAMES), F.CRASH_FRAMES - rnd.randrange(1, G.BOOM_T + 2)))
     state["fuel"] = rnd.choice((F.FUEL_MAX, rnd.randrange(F.FUEL_MAX + 1), rnd.randrange(8), 0))
     if n % 3 == 0:                              # around the pad, near its ground
         pad = rnd.choice((0, rnd.randrange(len(G.PADS))))
@@ -441,13 +451,24 @@ def shoot_saucers(count):
     print("saucers are shot at: %d hits and %d brought down, exact" % (hits, kills))
 
 
-def poses(count):
+def bursting(rnd, n):
+    """A moment of a flight near a saucer shot down and still bursting."""
+    while True:
+        state = pose(rnd, 2)
+        if state["boom"][0] and any(e is not None for k in range(L.TILESZ)
+                                    for *_, e in G.saucer_tiles(G.F.cam_x(state) >> 8, G.F.cam_z(state) >> 8, k,
+                                                                state["sd"], state["boom"])):
+            state["boom"] = (G.BOOM_T - n % G.BOOM_T,) + state["boom"][1:]      # every age in turn
+            return state
+
+
+def poses(count, make=None, what="poses"):
     machine = build()
     labels = machine.labels
     rnd = random.Random(5)
     seen = {}
     for n in range(count):
-        state = pose(rnd, n)
+        state = (make or pose)(rnd, n)
         joy = rnd.choice((0, 0, UP, DOWN, LEFT, RIGHT, FIRE, FIRE | UP, FIRE | LEFT, UP | RIGHT))
         if n % 2:
             joy |= G.JOY_SHOT
@@ -461,7 +482,12 @@ def poses(count):
         compare(buffer(machine), expected(want), "pose %d %s" % (n, want))
         check_text(machine, want, "pose %d %s" % (n, want))
         seen[MODES[want["mode"]]] = seen.get(MODES[want["mode"]], 0) + 1
-    print("poses: %d pictures and states exact (%s)" % (count, ", ".join("%s %d" % kv for kv in sorted(seen.items()))))
+        if want["boom"][0] and any(e is not None for k in range(L.TILESZ)
+                                   for *_, e in G.saucer_tiles(G.F.cam_x(want) >> 8, G.F.cam_z(want) >> 8, k, want["sd"], want["boom"])):
+            seen["a saucer bursting"] = seen.get("a saucer bursting", 0) + 1
+        if want["mode"] == G.F.CRASHED and G.F.CRASH_FRAMES - G.BOOM_T <= want["timer"] < G.F.CRASH_FRAMES:
+            seen["the craft bursting"] = seen.get("the craft bursting", 0) + 1
+    print("%s: %d pictures and states exact (%s)" % (what, count, ", ".join("%s %d" % kv for kv in sorted(seen.items()))))
 
 
 def buttons():
@@ -777,15 +803,42 @@ def demo_tape(tape, pictures, what="demo"):
     return machine, state
 
 
+def nmi(machine):
+    """The RESTORE key: an NMI where the CPU is."""
+    mpu = machine.mpu
+    mpu.stPushWord(mpu.pc)
+    mpu.stPush((mpu.p | mpu.UNUSED) & ~mpu.BREAK)
+    mpu.p |= mpu.INTERRUPT
+    mpu.pc = mpu.WordAt(0xFFFA)
+
+
+def restarted(machine, how):
+    """After a restart: the image back from the REU as it was loaded, then the start-up again."""
+    labels, mem = machine.labels, machine.mem
+    machine.run_to(labels["start_warm"], 5_000_000)
+    load, data = machine.image
+    got = mem[load:load + len(data)]
+    assert got == list(data), "%s: the image differs at $%04x" % (
+        how, load + next(i for i in range(len(data)) if got[i] != data[i]))
+    assert mem[labels["WARM"]] == 1 and mem[labels["demo"]] == 0, how
+    mem.keys = set()
+    mem[labels["joyinj"]] = 0xFF
+    machine.run_to(labels["main_loop"], 100_000_000)
+    assert mem[labels["m_visited"]] == 1 and mem[labels["m_lives"]] == 3, how
+    assert mem[labels["f_mode"]] == G.F.LANDED and mem[labels["demo"]] == 0, how
+
+
 def demo_ends():
     """The end of the tape starts the demo again (a new game, the tape from its start); a move of the stick
-    changes nothing; the button, = or SPACE ends it with a new game of the player's own and clears the flag."""
+    changes nothing; the button, = or SPACE ends it: the program starts again from its image in the REU."""
     for how in ("tape", "stick", "button", "equals", "space"):
         tape = bytes([FIRE | UP, 6, FIRE, 4]) + (bytes([0, 0]) if how == "tape" else bytes([FIRE, 200]))
         machine = build()
         labels, mem = machine.labels, machine.mem
+        assert mem[labels["WARM"]] == 0, "a start from the load is not a warm one"
         mem.reu[2 << 16:(2 << 16) + len(tape)] = tape
         mem[labels["demo"]] = 1
+        stop = how in ("button", "equals", "space")
         for n in range(8 if how == "tape" else 3):
             mem[labels["joyinj"]] = 0xFF
             mem.keys = set()
@@ -798,22 +851,47 @@ def demo_ends():
                     mem.keys = {(6, 5)}
                 elif how == "space":
                     mem.keys = {(7, 4)}
+            if stop and n == 2:
+                restarted(machine, how)
+                break
             machine.run_to(labels["phase2"], 5_000_000)
             machine.run_to(labels["frame_done"], 5_000_000)
-        again = how in ("tape", "stick")
-        assert mem[labels["demo"]] == (1 if again else 0), "the demo is wrong after %s" % how
+        if stop:
+            continue
+        assert mem[labels["demo"]] == 1, "the demo is wrong after %s" % how
         assert mem[labels["m_visited"]] == 1 and mem[labels["m_lives"]] == 3, how
         if how == "tape":                               # the tape was read again from its start
             assert mem[labels["tp_lo"]] + 256 * mem[labels["tp_hi"]] < 6, "the tape did not start again"
-        if how == "space":                              # (the others hold the engine: the craft lifts off)
-            assert mem[labels["f_mode"]] == G.F.LANDED, how
-    print("demo: the tape's end plays it again; the button or SPACE ends it with a new game; the stick does not")
+    print("demo: the tape's end plays it again; the button or SPACE starts the program again from the REU; "
+          "the stick does not")
+
+
+def restore_key():
+    """RESTORE alone changes nothing (the NMI returns with the registers and the banking as they were);
+    with RUN/STOP down the program starts again from its image in the REU."""
+    machine = build()
+    labels, mem, mpu = machine.labels, machine.mem, machine.mpu
+    for n in range(3):
+        machine.run_to(labels["phase2"], 5_000_000)
+        if n == 1:                                      # in the middle of phase 2 ($01 may hide the I/O)
+            for _ in range(5000):
+                mpu.step()
+            pc, regs, bank, sp = mpu.pc, (mpu.a, mpu.x, mpu.y, mpu.p & 0xCF), mem[1], mpu.sp
+            nmi(machine)
+            machine.run_to(pc, 1000)
+            assert (mpu.a, mpu.x, mpu.y, mpu.p & 0xCF) == regs and mem[1] == bank and mpu.sp == sp, "the NMI changed things"
+        machine.run_to(labels["frame_done"], 5_000_000)
+    mem.keys = {(7, 7)}                                 # RUN/STOP
+    nmi(machine)
+    restarted(machine, "RUN/STOP + RESTORE")
+    print("RESTORE: alone nothing; with RUN/STOP the program starts again from the REU")
 
 
 def main():
     quick = "--quick" in sys.argv
     buttons()
     poses(12 if quick else 300)
+    poses(6 if quick else 32, bursting, "saucers bursting")
     solid_saucers(6 if quick else 40)
     shoot_saucers(4 if quick else 30)
     events = [flight(40 if quick else 160, 1, "land"), flight(40 if quick else 200, 1, "crash"),
@@ -823,6 +901,7 @@ def main():
     flight(48 if quick else 300, 3, "tour")
     mission()
     demo_ends()
+    restore_key()
     demo_tape(bytes([FIRE, 30, FIRE | RIGHT, 40, FIRE | G.JOY_SHOT | UP, 40, 0, 20, FIRE | LEFT, 30]), 20 if quick else 80)
     for key in ("took off", "landed", "crashed"):
         assert any(e[key] for e in events) or quick, "no flight %s" % key

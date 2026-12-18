@@ -26,15 +26,15 @@ reference, then ue2emu and the real Ultimate.
 | 16 | The demo plays over and over; only the joystick's button, `=` or SPACE ends it (a new game of the player's own); it starts on F1 or by itself after 10 s without a key on the start screen | py65 (quick), the real Ultimate: not looked at yet |
 | 17 | Keyboard controls: W A S D move, `=` the engine, RETURN the guns (the E key no longer does anything); the stick works as before, both together | py65 (quick: every stick, button and key combination), the real Ultimate: not looked at yet |
 | 19 | Free memory: the row setup between two picture lines was in `engine.asm` twice (`setrow` and a copy inline after `line_end`); now one `jsr setrow`, `line_wait` 12 cycles shorter. Region 1: 610 bytes free (was 13) | py65 (quick, PAL), the real Ultimate: picture fine in PAL and NTSC (user) |
+| 20 | Back to the start screen: Run/Stop + Restore (any time) and ending the demo (button, `=`, SPACE) restart the program from the copy of its image that `init` puts in REU bank 2 (offset `$2000`) before anything changes; the start screen then shows its list at once. The NMI handler and `restart` are about 60 bytes of region 1 | py65 (quick, PAL: RESTORE alone does nothing, with RUN/STOP it restarts; the demo's end restarts; the image equals the PRG), `test_start.py`; the real Ultimate: the build runs (user), Restore not reported separately |
+| 18 | Bigger explosion: a saucer shot down and a crashed craft implode (pulled to their middle, halved every two ticks; the saucer white with no shadow), then sixteen sparks fly out (lines two pixels thick, white, yellow, orange, red; a saucer's times its size, across the view at its depth; 24 ticks in all). Room: `sd_idx` moved out from under the I/O, spark helpers in `engine.asm`'s hole d; region 1 has 13 bytes left | py65 (poses with every age of a burst, saucers shot and solid; quick), the reference over the whole map (every spark within the 6502's bytes); the real Ultimate: looks right (user) |
 
 Test releases: v0.1.0 to v0.1.7 on GitHub.
 
 ## Next (asked for)
 
-| # | step | done when |
-|---|---|---|
-| 20 | Back to the start screen: the demo's end by the player and Run/Stop + Restore (a game reset, any time) restart the program from a copy of its image in REU bank 2 (about 50 KB at offset `$2000`, DMA back in about 12 ms, then the entry); the start screen then shows its list at once (no pauses, no waiting for the turbo). Needs about 45 bytes of resident code (the restore, the NMI check of Run/Stop); region 1 has room since step 19 | PLAN only, not started |
-| 18 | Bigger explosion | room now in region 1 (step 19) |
+Nothing asked for at the moment. Memory is nearly full again (region 1: 13 bytes): a new feature
+needs room found first (see step 19).
 
 ## Later (ideas, not decided yet)
 

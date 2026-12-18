@@ -61,7 +61,10 @@ def main():
                         ("SH_WHITE", list(G.RAMPS).index(G.SHOT_COLOUR[0]) * 16 + G.SHOT_COLOUR[1]),
                         ("SH_BARREL", list(G.RAMPS).index(G.BARREL_COLOUR[0]) * 16 + G.BARREL_COLOUR[1]),
                         ("SC_HOVER0", G.SAUCER_HOVER[0]), ("SC_HOVER1", G.SAUCER_HOVER[1]),
-                        ("SC_REACH", G.SAUCER_REACH), ("EXPLODE_EMIT", G.EXPLODE_EMIT), ("SAUCER_POINTS", G.SAUCER_POINTS)):
+                        ("SC_REACH", G.SAUCER_REACH), ("EXPLODE_EMIT", G.EXPLODE_EMIT), ("SAUCER_POINTS", G.SAUCER_POINTS),
+                        ("BOOM_T", G.BOOM_T), ("IMP_T", G.IMP_T), ("SC_SPARK_R0", G.SC_SPARK_R0),
+                        ("SC_SPARK_LEN", G.SC_SPARK_LEN), ("CR_SPARK_R0", G.CR_SPARK_R0),
+                        ("CR_SPARK_LEN", G.CR_SPARK_LEN)):
         out.append("%s = %d" % (name, value))
     assert L.T == 32 and L.FOGROWS == 2 and L.MAPN == 512 and G.WD.C == 128 and G.CY >= 0
     assert G.RADAR_X == 0 and G.RADAR_W % 4 == 0                       # world.asm
@@ -128,6 +131,10 @@ def main():
                           bytes_block("sv_dh", [0] * 8 + [G.SAUCER_TOP, -G.SAUCER_BOT & 255] + [0x80] * 4),
                           bytes_block("sc_col", [colour(G.SAUCER_BOT_COLOURS[i & 1]) for i in range(8)]
                                       + [colour(G.SAUCER_TOP_COLOURS[i & 1]) for i in range(8)] + [colour(G.SAUCER_SHADOW)])])
+    # a burst: the imploding saucer's faces (even, odd), the sparks' colour by their age >> 2
+    assert G.SPARKS == 16
+    write("land_boom.inc", [bytes_block("imp_col", [colour(c) for c in G.IMP_COLOURS]),
+                            bytes_block("sp_col", [colour(c) for c in G.SPARK_COLOURS])])
     # the demo's tape: (stick bits, ticks) pairs from mega/demo.tape, ended by a zero count
     tape_file = os.path.join(HERE, "demo.tape")
     tape = bytes(open(tape_file, "rb").read()) if os.path.exists(tape_file) else b""

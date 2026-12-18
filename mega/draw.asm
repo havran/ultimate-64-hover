@@ -326,12 +326,11 @@ tnext   jsr obj_tile            ; what stands on it
         bne dcrow
         jsr draw_shadow
         jsr plume_draw          ; behind the craft
-        lda f_mode              ; (a crashed one is the explosion's cloud, from the tick after the crash)
+        lda f_mode              ; (a crashed one implodes, then sparks: craft_boom in saucers.asm)
         cmp #CRASHED
         bne +
         lda f_timer
-        cmp #F_CRASH
-        bne dcrow
+        jmp craft_boom          ; (back to dcrow)
 +       jsr draw_craft
 dcrow   dec krow
         bmi +

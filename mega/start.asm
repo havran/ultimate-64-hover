@@ -60,6 +60,12 @@ st_pace lda #50                 ; video frames before each line of the check lis
         sta st_beat
         lda #40                 ; the turbo comes some seconds after a program starts (measured on
         sta st_patience         ; an Ultimate 64-II: 2.5 s): measure that often before saying no
+        lda WARM                ; started again from the REU: the turbo is on, the list at once
+        beq st_again
+        lda #0
+        sta st_beat
+        lda #3
+        sta st_patience
 st_again   lda #$0b             ; display off while measuring the video
         sta $d011
         jsr st_vdetect

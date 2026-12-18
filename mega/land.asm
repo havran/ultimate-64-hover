@@ -145,6 +145,11 @@ innr    = $fec8
 HMAP    = $d000         ; world.asm's HWIN
 NCRAFT  = NCORN + 4             ; screen points: the corners, the shadow's, the craft's
 
+IMAGE   = 1                     ; lib/init.asm: the loaded program to the REU (bank 2 from IMAGE_AT)
+IMAGE_AT = $2000                ; (the demo's tape lies below it)
+WARM    = DEMOV + 5             ; 1: started again from the REU, not loaded (outside the image)
+        .cerror WARM >= $0300, "WARM does not fit page 2"
+
         .include "../lib/zp.asm"
         .include "../lib/init.asm"
         jmp start_up            ; the start-up code lies behind the data, in the picture
@@ -434,9 +439,13 @@ draw_shadow
         jmp tri_face
 
 draw_craft
+        lda #0                  ; (whole: draw_pulled, craft_boom in saucers.asm, halves its points)
+        sta sc_shr
+draw_pulled
         ldx #C_NVERT - 1
 cproj   stx c_i
         lda c_rz,x
+        jsr sc_sh
         cmp #$80
         ror a
         clc
@@ -445,6 +454,7 @@ cproj   stx c_i
         lda c_recip,y
         sta c_rc
         lda c_ry,x              ; y = CY + ((2 * below + y) * r >> 8) + yoff
+        jsr sc_sh
         clc
         adc c_rb2
         ldy c_rc
@@ -460,6 +470,7 @@ cproj   stx c_i
         rol a
         sta scryhi + NCRAFT,x
         lda c_rx,x
+        jsr sc_sh
         sta c_cx
         bpl +
         eor #$ff
@@ -621,6 +632,70 @@ scrylo  = $0300                 ; (kept out of the program: it is written before
 scrxlo  .fill NCRAFT + C_NVERT + 4, 0
 scrxhi  .fill NCRAFT + C_NVERT + 4, 0
 
+; RESTORE (the NMI): with RUN/STOP down, the start again; else nothing (the keyboard's column back to all high)
+nmi_stop
+        pha
+        lda $01
+        pha
+        lda #$35
+        sta $01
+        lda #$7f                ; column 7: RUN/STOP is its row 7
+        sta $dc00
+        lda $dc01
+        bpl restart             ; (bit 7 low: down)
+        lda #$ff
+        sta $dc00
+        pla
+        sta $01
+        pla
+        rti
+
+; back to the start screen: silence, the program as it was loaded from the REU, its start again
+restart sei
+        ldx #$ff
+        txs
+        lda #$35
+        sta $01
+        lda #$0b                ; display off
+        sta $d011
+        lda #0
+        sta $d01a               ; no raster interrupt
+        sta demo
+        ldx #$18
+-       sta $d400,x
+        dex
+        bpl -
+        lda #1
+        sta WARM                ; the start screen at once: the turbo is on already
+        ldx #8
+-       lda image_regs,x
+        sta $df02,x
+        dex
+        bpl -
+        lda #$91                ; REU -> C64, now (this code comes back as it is)
+        sta $df01
+        jmp start_warm
+
+; the program as it was loaded (nothing in it has changed yet) to bank 2 of the REU; a start from the load
+image_stash
+        ldx #8
+-       lda image_regs,x
+        sta $df02,x
+        dex
+        bpl -
+        lda #$90                ; C64 -> REU, now
+        sta $df01
+        lda #0
+        sta WARM                ; the start screen takes its time: the turbo comes later
+        rts
+
+; the REU's registers $df02 .. $df0a for the image: from $0801, bank 2 at IMAGE_AT, the whole program
+image_regs
+        .word $0801, IMAGE_AT
+        .byte 2
+        .word image_end - $0801
+        .byte 0, 0
+
 region1_end
         .cerror * > $4000 - 8 * HUD_CHARS, "the code runs into the character set by ", * - ($4000 - 8 * HUD_CHARS)
         .fill $4000 - 8 * HUD_CHARS - *, 0
@@ -682,6 +757,10 @@ TRIPAGES = (scryhi - TRI + 255) / 256
 start_up
         lda #$2f                ; CPU port direction, as the KERNAL leaves it
         sta $00
+        lda #<nmi_stop          ; RESTORE: with RUN/STOP down, the start again
+        sta $fffa
+        lda #>nmi_stop
+        sta $fffb
 .if !TEST
         jsr check_machine       ; the start screen (start.asm)
         jsr set_timing
@@ -858,4 +937,7 @@ copy_rects
 tape_load
         .include "land_demo.inc"        ; the demo's tape, stashed into the REU by start_up
 tape_end
+image_end
         .cerror * > $d000, "the program loads into the I/O"
+        .cerror IMAGE_AT + image_end - $0801 > $10000, "the image does not fit bank 2"
+        .cerror tape_end - tape_load > IMAGE_AT, "the demo's tape runs into the image"

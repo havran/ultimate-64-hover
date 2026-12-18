@@ -101,8 +101,12 @@ sc_block
         lda HWIN,x
         beq sc_next
         sta sc_ground
-        jsr sc_dead             ; shot down
-        bcs sc_next
+        jsr sc_dead             ; shot down: only the one bursting is drawn
+        ldy #0                  ; (not bursting)
+        bcc +
+        jsr sc_boomy
+        bcc sc_next
++       sty sc_boom
         jsr sc_draw
 sc_next
         inc sc_bx
@@ -132,6 +136,12 @@ sc_draw
         jmp sc_test
 +       jsr sc_alt_phase
         jsr sc_size
+        lda sc_boom             ; imploding: pulled in, halved (age >> 1) times
+        beq +
+        sec
+        sbc #1
+        lsr a
++       sta sc_shr
         lda sc_c                ; x of its middle: 32 c - (176 + fx)
         jsr sc_x32
         sta sc_rx
@@ -163,6 +173,15 @@ sc_draw
         sbc #0
         sta sc_zb + 1
 
+        lda fogget + 1          ; the faces and the sparks in the row's fog
+        sta ofog + 1
+        lda fogget + 2
+        sta ofog + 2
+        lda sc_boom             ; past the implosion: sparks
+        cmp #IMP_T + 1
+        bcc +
+        jmp sc_sparks
++
         lda #0                  ; the fourteen points
         sta sc_s
 sc_vert ldx sc_s
@@ -175,6 +194,7 @@ sc_vert ldx sc_s
         lda sc_ground           ; the shadow lies on the ground
         jmp ++
 +       jsr sc_scale            ; the apexes, m times as far from the rim
+        jsr sc_sh
         clc
         adc sc_alt              ; (a negative offset wraps right)
 +       sta sc_hv
@@ -192,6 +212,7 @@ sc_vert ldx sc_s
         cmp #$80
         ror a
         jsr sc_scale            ; the rim, m times as wide
+        jsr sc_sh
         sta sc_dz
         tya
         clc
@@ -205,22 +226,24 @@ sc_vert ldx sc_s
         cmp #$80
         ror a
         jsr sc_scale
+        jsr sc_sh
         sta sc_dx
 sc_pr   jsr sc_proj
         inc sc_s
         lda sc_s
         cmp #14
-        bne sc_vert
+        beq +
+        jmp sc_vert
++
 
-        lda fogget + 1          ; the faces, in the row's fog and with no halving of differences
-        sta ofog + 1
-        lda fogget + 2
-        sta ofog + 2
         lda sc_m                ; a big one has half the differences: they would not fit a byte
         cmp #2
         ror a
         sta ohalf
+        lda sc_boom             ; no shadow under an implosion
+        bne +
         jsr sc_shadow
++
         lda #0
         sta sc_f
 sc_face lda sc_f
@@ -231,7 +254,13 @@ sc_face lda sc_f
         beq sc_fnext
         ldx sc_f
         lda sc_col,x
-        jsr ocolour
+        ldy sc_boom
+        beq +
+        txa                     ; imploding: white and light grey
+        and #1
+        tax
+        lda imp_col,x
++       jsr ocolour
         ldx sc_f
         lda oft0 + OFACES,x
         sta face_index
@@ -338,6 +367,11 @@ sc_rzl  lda recipz,y            ; (page patched)
         sec
         sbc sc_t
         sta sc_t
+        lda #0
+        sbc sc_sign             ; (|x|'s high byte)
++       beq +
+        lda #255                ; beyond a byte (a spark's end): 255
+        sta sc_t
 +       lda sc_t
         jsr sc_mul
         lda #SCR_CX
@@ -397,9 +431,286 @@ sc_neg  sec
         .include "land_sc.inc"
         .send sc_hole_a
 
+; C set if the saucer shot down here is the one bursting; then Y = its age + 1, for sc_boom
+sc_boomy
+        lda ex_t
+        beq sc_nob
+        lda sc_hit              ; (looking for a crash: no)
+        bne sc_nob
+        lda sc_bxm
+        cmp ex_bx
+        bne sc_nob
+        lda sc_bz
+        cmp ex_bz
+        bne sc_nob
+        lda #BOOM_T + 1
+        sec
+        sbc ex_t
+        tay
+        sec
+        rts
+sc_nob  clc
+        rts
+
+; a saucer shot down: it bursts (sc_hurt, lowcode.asm); the bar shows the new score
+sc_boom_set
+        inc m_dirty
+        lda #BOOM_T
+        sta ex_t
+        lda sc_bxm
+        sta ex_bx
+        lda sc_bz
+        sta ex_bz
+        rts
+
+        .include "land_boom.inc"
+
+; the table's place of the block (sc_bxm, sc_bz) -> X; Z set if its entry is the block's own
+sd_idx  lda sc_bxm
+        eor sc_bz
+        and #7
+        tax
+        lda sd_b,x
+        cmp sc_bz
+        bne +
+        lda sd_a,x
+        and #63
+        cmp sc_bxm
++       rts
+
+        .section sc_tri         ; (in the drawing's RAM under the I/O: only called with $01 = $34)
+; A >> sc_shr, signed, and its flags (an imploding saucer's offsets, the imploding craft's points; X kept)
+sc_sh   stx sc_v
+        ldx sc_shr
+        beq +
+-       cmp #$80
+        ror a
+        dex
+        bne -
++       ldx sc_v
+        cmp #0
+        rts
+        .send sc_tri
+
+; ------------------------------------------------------------ sparks (spec: saucer_sparks(),
+; craft_sparks() in mega/ref_land.py)
+; the sparks of a saucer shot down, A its age + 1 (past the implosion; carry set)
+sc_sparks
+        sbc #IMP_T + 1
+        jsr sp_age
+        jsr ocolour             ; in the row's fog
+        lda #SC_SPARK_R0
+        ldx #SC_SPARK_LEN
+        jsr sp_radii
+        ldx #15                 ; (sixteen)
+scsp    stx sp_i
+        lda sc_h                ; its hash turns them
+        jsr sp_angle
+        lda sp_r1
+        ldx #0
+        jsr sc_spt
+        lda sp_r2
+        ldx #1
+        jsr sc_spt
+        ldy #OSLOT
+        jsr bline
+        ldx sp_i
+        dex
+        bpl scsp
+        rts
+
+; a saucer's spark's end: A its distance, times the size; X its point (OSLOT + X)
+sc_spt  jsr sc_scale
+        sta c_rc
+        stx sc_s
+        lda sp_a
+        clc
+        adc #64
+        tay
+        jsr sp_sin
+        sta sc_dx
+        lda #0                  ; across the view, at the saucer's depth
+        sta sc_dz
+        ldy sp_a                ; up or down: half as far
+        jsr sp_sin
+        cmp #$80
+        ror a
+        clc
+        adc sc_alt
+        sta sc_hv
+        jmp sc_proj
+
+; the crashed craft, A = f_timer (from draw.asm; back to its dcrow): the crash's own picture shows the
+; craft, then it implodes, then it sparks
+craft_boom
+        eor #$ff                ; the age: F_CRASH - 1 - timer
+        clc
+        adc #F_CRASH
+        cmp #$ff
+        bne +
+        lda #0                  ; (-1: the crash's own picture)
+        beq cb_craft
++       cmp #IMP_T
+        bcs cb_sparks
+        lsr a
+cb_craft
+        sta sc_shr
+        jsr draw_pulled         ; (land.asm: draw_craft with its points halved sc_shr times)
+        jmp dcrow
+cb_sparks
+        cmp #BOOM_T
+        bcs cb_out
+        sbc #IMP_T - 1          ; (carry clear) the sparks' age
+        jsr sp_age
+        tax
+        lda pidtab,x            ; (no fog on the craft)
+        sta tpat
+        jsr craft_centre
+        lda #CR_SPARK_R0
+        ldx #CR_SPARK_LEN
+        jsr sp_radii
+        ldx #15                 ; (sixteen)
+crsp    stx sp_i
+        lda #0
+        jsr sp_angle
+        lda sp_r1
+        ldx #NCRAFT
+        jsr cr_spt
+        lda sp_r2
+        ldx #NCRAFT + 1
+        jsr cr_spt
+        ldy #NCRAFT
+        jsr bline
+        ldx sp_i
+        dex
+        bpl crsp
+cb_out  jmp dcrow
+
+; fs_cy = the screen line of the craft's centre (its points' y with no offset)
+craft_centre
+        lda c_rb2
+        ldy #C_RECIP0
+        jsr umul
+        lda prod + 1
+        clc
+        adc c_yoff
+        adc #SCR_CY             ; (no carry: at most 223)
+        sta fs_cy
+        rts
+
+; a craft's spark's end on the screen: A its distance across (half that up and down), X its point
+cr_spt  sta c_rc
+        stx sp_slot
+        lda sp_a
+        clc
+        adc #64
+        tay
+        jsr fs_sin              ; x
+        ldx sp_slot
+        jsr put_x
+        ldy sp_a
+        jsr fs_sin              ; y: half
+        lsr a
+        clc
+        bit c_cx
+        bpl +
+        eor #$ff                ; the centre's less it
+        sec
++       adc fs_cy
+        ldx sp_slot
+        sta scrylo,x
+        lda #0
+        sta scryhi,x
+        rts
+
+        .section sc_hole_d
+; the sparks' age A: sp_s; A = their colour
+sp_age  sta sp_s
+        lsr a
+        lsr a
+        tax
+        lda sp_col,x
+        rts
+
+; sp_r1, sp_r2 = R0 + s and that + LEN - s / 2 (A = R0, X = LEN)
+sp_radii
+        sta sp_r1
+        stx sp_r2
+        lda sp_s
+        clc
+        adc sp_r1
+        sta sp_r1
+        lda sp_s
+        lsr a
+        eor #$ff
+        sec
+        adc sp_r2
+        clc
+        adc sp_r1
+        sta sp_r2
+        rts
+
+; spark sp_i, A the seed: sp_a = 16 i + the low four bits of the noise of seed + i
+sp_angle
+        clc
+        adc sp_i
+        tay
+        lda noisetab,y
+        and #15
+        sta sp_a
+        lda sp_i
+        asl a
+        asl a
+        asl a
+        asl a
+        clc
+        adc sp_a
+        sta sp_a
+        rts
+        .send sc_hole_d
+
+; A = sin(Y) * c_rc >> 7 (|sin| times it, with sin's sign)
+sp_sin  jsr fs_sin
+        bit c_cx
+        bpl +
+        eor #$ff
+        clc
+        adc #1
++       rts
+
+; A = |sin(Y)| * c_rc >> 7, c_cx its sign
+fs_sin  lda sintab,y
+        sta c_cx
+        bpl +
+        eor #$ff
+        clc
+        adc #1
++       ldy c_rc
+        jsr umul
+        lda prod
+        asl a
+        lda prod + 1
+        rol a
+        rts
+
 ; variables: in page 2 after world.asm's STAGE ($02a0 .. $02bf), which needs no image
 SCV     = $02c0
         .cerror SCV + 51 > $0300, "the saucers' variables do not fit"
+BOOMV   = DEMOV + 6                     ; (page 2, behind the demo's and WARM)
+ex_t    = BOOMV                         ; a saucer shot down bursts: ticks left (0: none) ...
+ex_bx   = BOOMV + 1                     ; ... its block
+ex_bz   = BOOMV + 2
+sc_boom = BOOMV + 3                     ; drawing a burst: its age + 1, else 0
+sc_shr  = BOOMV + 4                     ; an imploding saucer's or craft's halvings (draw_craft: 0)
+; the sparks: saucer temporaries that a saucer's sparks or the craft's do not need
+sp_i    = sc_f                          ; the spark
+sp_s    = sc_u                          ; their age
+sp_a    = sc_w                          ; its angle
+sp_r1   = sc_ph                         ; twice the distances of its ends
+sp_r2   = sc_c
+sp_slot = sc_hv                         ; (the craft's) the point
+fs_cy   = sc_ground                     ; (the craft's) the line of its centre
+        .cerror BOOMV + 6 > $0300, "the burst's variables do not fit page 2"
 spin    = SCV                   ; ticks of the world, wrapping: the saucers' turn
 sc_oz   = SCV + 1               ; words
 sc_x0   = SCV + 3

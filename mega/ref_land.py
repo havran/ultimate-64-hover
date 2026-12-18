@@ -140,6 +140,20 @@ SAUCER_HP = 3                  # shots to bring one down
 SAUCER_POINTS = 100         # a size 3 pays this, a size 2 twice, the small size 1 (the hardest to hit) three times
 EMPTY_SD = ((0, 0),) * 8            # the table of the damaged ones: (bx | hits << 6, bz) by (bx ^ bz) & 7
 SAUCER_REACH = 9                    # the craft's centre crashes this far (m times) over or under a saucer's middle
+# A saucer shot down bursts for BOOM_T ticks (one at a time), and so does a crashed craft (after the
+# picture that still shows it): first it implodes, IMP_T ticks, pulled towards its middle (halved every two
+# ticks; the saucer white, with no shadow), then sixteen sparks fly out of the middle, each a line two
+# pixels thick from R0 + s to R0 + s + LEN - s / 2 (s: the sparks' age), white, yellow, orange, red.
+# They fly across the view, x as far as the radius and up or down half that: a saucer's in the world at its
+# depth (its hash turning them, all times its size), the craft's on the screen.
+BOOM_T = 24
+IMP_T = 8
+IMP_COLOURS = (("craft", 12), ("craft", 9))
+SPARKS = 16
+SPARK_COLOURS = (("craft", 12), ("roof", 12), ("autumn", 8), ("roof", 6))      # by the sparks' age >> 2
+SC_SPARK_R0, SC_SPARK_LEN = 5, 20   # world units, times the size: at most 99 out (no lower than the ground)
+CR_SPARK_R0, CR_SPARK_LEN = 12, 44  # pixels: at most 64 out (y stays within a byte)
+NO_BOOM = (0, 0, 0)                 # ticks left, bx, bz
 
 
 def saucer_size(h):
@@ -158,57 +172,127 @@ def saucer_dead(sd, bx, bz):
     return b == bz and a & 63 == bx and a >= SAUCER_HP << 6
 
 
-def saucer_tiles(camtx, camtz, k, sd=EMPTY_SD):
-    """[(column, tile x, hash)] of the saucers on row k of the view (three blocks reach across it)."""
+def saucer_tiles(camtx, camtz, k, sd=EMPTY_SD, boom=None):
+    """[(column, tile x, hash, e)] of the saucers on row k of the view (three blocks reach across it); e: the
+    age of the burst of one shot down (boom), else None. Without boom the ones shot down are left out."""
     oz = (camtz + k) & L.MASK
     x0 = (camtx - L.TILESX // 2) & L.MASK
     out = []
     for j in range(3):
         bx = ((x0 >> 3) + j) & 63
         h = WD.NOISE[(WD.NOISE[bx ^ SAUCER_XOR] + (oz >> 3)) & 255]
-        if not h & 0x80 or h >> 3 & 7 != oz & 7 or saucer_dead(sd, bx, oz >> 3 & 63):
+        if not h & 0x80 or h >> 3 & 7 != oz & 7:
             continue
+        e = None
+        if saucer_dead(sd, bx, oz >> 3 & 63):
+            if not (boom and boom[0] and tuple(boom[1:]) == (bx, oz >> 3 & 63)):
+                continue
+            e = BOOM_T - boom[0]
         tx = bx << 3 | h & 7
         c = (tx - x0) & L.MASK
         if c < L.TILESX and L.HMAP[oz][tx]:         # not over the sea
-            out.append((c, tx, h))
+            out.append((c, tx, h, e))
     return out
 
 
-def saucer_points(camx, camz, camh, k, c, tx, h, spin):
-    """The saucer's screen points: the rim (8), the top, the bottom, and four of the shadow."""
+def saucer_place(camx, camz, camh, k, c, tx, h):
+    """(the saucer's height, its ground, project(dx, dz, high) -> a screen point)."""
     fx, fz = (camx & 255) * L.T >> 8, (camz & 255) * L.T >> 8
     ground = L.HMAP[((camz >> 8) + k) & L.MASK][tx]
     alt = ground + SAUCER_HOVER[h >> 6 & 1]
     relx = c * L.T - (L.TILESX // 2 * L.T - L.T // 2) - fx          # the tile's middle
     zb = L.ZNEAR + k * L.T + L.T // 2 - fz
-    phase = (2 * spin + h) & 255
-    m = saucer_size(h)
 
     def project(dx, dz, high):
+        assert 0 <= high < 256 and -128 <= dx < 128 and -128 <= dz < 128
         r = L.RECIPZ[zb + dz]
         x, d = relx + dx, camh - high
-        off, dy = abs(x) * r >> 7, abs(d) * r >> 7
-        assert abs(x) < 256 and abs(d) < 256
+        off, dy = min(abs(x), 255) * r >> 7, abs(d) * r >> 7     # (|x| beyond a byte: a spark's end)
+        assert abs(d) < 256
         return CX + (-off if x < 0 else off), CY + (-dy if d < 0 else dy)
+    return alt, ground, project
 
+
+def saucer_points(camx, camz, camh, k, c, tx, h, spin, e=None):
+    """The saucer's screen points: the rim (8), the top, the bottom, and four of the shadow; imploding
+    (e: its age) all pulled towards its middle."""
+    alt, ground, project = saucer_place(camx, camz, camh, k, c, tx, h)
+    phase = (2 * spin + h) & 255
+    m = saucer_size(h)
+    pull = 0 if e is None else e >> 1
     ring = []
     for i in range(SAUCER_RING):
         a = (32 * i + phase) & 255
-        ring.append((m * (R.SIN[(a + 64) & 255] >> SAUCER_SHIFT), m * (R.SIN[a] >> SAUCER_SHIFT)))
-    return ([project(dx, dz, alt) for dx, dz in ring], project(0, 0, alt + m * SAUCER_TOP),
-            project(0, 0, alt - m * SAUCER_BOT), [project(*ring[i], ground) for i in (0, 2, 4, 6)])
+        ring.append((m * (R.SIN[(a + 64) & 255] >> SAUCER_SHIFT) >> pull, m * (R.SIN[a] >> SAUCER_SHIFT) >> pull))
+    return ([project(dx, dz, alt) for dx, dz in ring], project(0, 0, alt + (m * SAUCER_TOP >> pull)),
+            project(0, 0, alt + (-m * SAUCER_BOT >> pull)), [project(*ring[i], ground) for i in (0, 2, 4, 6)])
 
 
-def saucers(camx, camz, camh, k, spin, q, sd=EMPTY_SD):
-    """The polygons of the saucers on row k: the shadow, the lower faces that look at us, the upper."""
-    for c, tx, h in saucer_tiles(camx >> 8, camz >> 8, k, sd):
-        ring, top, bottom, shadow = saucer_points(camx, camz, camh, k, c, tx, h, spin)
-        yield shadow[::-1], SAUCER_SHADOW[0], L.fogged(SAUCER_SHADOW[1], q)
+def ssin(a, w):
+    """sin a * w >> 7 as the 6502 has it: |sin a| * w >> 7 with sin's sign."""
+    v = abs(R.SIN[a & 255]) * w >> 7
+    return -v if R.SIN[a & 255] < 0 else v
+
+
+def spark_lines(seed, s, r0, length):
+    """[(angle, its noise, r1, r2)] of the sparks at age s, the last first."""
+    r1 = r0 + s
+    r2 = r1 + length - (s >> 1)
+    out = []
+    for i in range(SPARKS - 1, -1, -1):
+        noise = WD.NOISE[(seed + i) & 255]
+        out.append(((16 * i + (noise & 15)) & 255, noise, r1, r2))
+    return out
+
+
+def line(p, q):
+    """barrel() for a spark: both ends near (the 6502 takes the differences from the low bytes)."""
+    assert abs(q[0] - p[0]) < 128 and abs(q[1] - p[1]) < 128, (p, q)
+    return barrel(p, q)
+
+
+def saucer_sparks(camx, camz, camh, k, c, tx, h, s, q):
+    alt, _, project = saucer_place(camx, camz, camh, k, c, tx, h)
+    ramp, level = SPARK_COLOURS[s >> 2]
+    m = saucer_size(h)
+    for a, _, w1, w2 in spark_lines(h, s, SC_SPARK_R0, SC_SPARK_LEN):
+        ends = [project(ssin(a + 64, w), 0, alt + (ssin(a, w) >> 1)) for w in (m * w1, m * w2)]
+        yield line(*ends), ramp, L.fogged(level, q)
+
+
+def craft_centre(below):
+    """The screen line of the craft's centre."""
+    rb = min(below, SH.RBMAX)
+    return CY + (2 * rb * SH.R0 >> 8) + (below * SH.R0 >> 7) - (rb * SH.R0 >> 7)
+
+
+def craft_sparks(s, below):
+    cy = craft_centre(below)
+    for a, _, w1, w2 in spark_lines(0, s, CR_SPARK_R0, CR_SPARK_LEN):
+        ends = []
+        for w in (w1, w2):
+            dx, dy = ssin(a + 64, w), abs(R.SIN[a]) * w >> 8
+            ends.append((CX + dx, cy + (-dy if R.SIN[a] < 0 else dy)))
+        yield (line(*ends),) + SPARK_COLOURS[s >> 2]
+
+
+def saucers(camx, camz, camh, k, spin, q, sd=EMPTY_SD, boom=NO_BOOM):
+    """The polygons of the saucers on row k: the shadow, the lower faces that look at us, the upper. One
+    that implodes has no shadow and is white; then it is sparks."""
+    for c, tx, h, e in saucer_tiles(camx >> 8, camz >> 8, k, sd, boom):
+        if e is not None and e >= IMP_T:
+            yield from saucer_sparks(camx, camz, camh, k, c, tx, h, e - IMP_T, q)
+            continue
+        ring, top, bottom, shadow = saucer_points(camx, camz, camh, k, c, tx, h, spin, e)
+        if e is None:
+            yield shadow[::-1], SAUCER_SHADOW[0], L.fogged(SAUCER_SHADOW[1], q)
+        m = saucer_size(h)
         for apex, colours, first, second in ((bottom, SAUCER_BOT_COLOURS, 0, 1), (top, SAUCER_TOP_COLOURS, 1, 0)):
+            if e is not None:
+                colours = IMP_COLOURS
             for i in range(SAUCER_RING):
                 p = [apex, ring[(i + first) % SAUCER_RING], ring[(i + second) % SAUCER_RING]]
-                if OBJ.clockwise(*p, half=saucer_size(h) > 1):     # (a big one, near: half the differences)
+                if OBJ.clockwise(*p, half=m > 1):     # (a big one, near: half the differences)
                     ramp, level = colours[i & 1]
                     yield p, ramp, L.fogged(level, q)
 
@@ -220,7 +304,7 @@ def saucer_probe(sd, camx, camz, tx_, fx_, tz_, fz_, high):
     found is it, rows from the nearest."""
     for k in range(L.TILESZ):
         oz = ((camz >> 8) + k) & L.MASK
-        for c, tx, h in saucer_tiles(camx >> 8, camz >> 8, k, sd):
+        for c, tx, h, _ in saucer_tiles(camx >> 8, camz >> 8, k, sd):
             m = saucer_size(h)
             alt = L.HMAP[oz][tx] + SAUCER_HOVER[h >> 6 & 1]
             dy = (high - alt + 128 & 255) - 128
@@ -283,19 +367,21 @@ def shadow(camx, camz, camh, cols):
     return pts, (SH.SHIPZ - L.ZNEAR + near + fz) >> 5
 
 
-def craft(cols, below):
-    """The visible faces of the craft as (points, ramp, level), in the model's order."""
+def craft(cols, below, pull=0):
+    """The visible faces of the craft as (points, ramp, level), in the model's order; imploding, its
+    rotated points pulled towards its centre (halved pull times; a barrel's side by the whole depth)."""
     light = [R.dot3(cols[j], R.LIGHT) for j in range(3)]
     rb = min(below, SH.RBMAX)       # seen from no steeper than this: further down it only moves down
     down = (below * SH.R0 >> 7) - (rb * SH.R0 >> 7)
     pts, depth = [], []
     for v in SH.VERTS + BARRELS:
         rx, ry, rz = SH.rotate(cols, v)
+        depth.append(rz)
+        rx, ry, rz = rx >> pull, ry >> pull, rz >> pull
         r = SH.recip(rz >> 1)
         x = abs(rx) * r >> 8
         assert 0 <= 2 * rb + ry < 256
         pts.append((CX + (-x if rx < 0 else x), CY + ((2 * rb + ry) * r >> 8) + down))
-        depth.append(rz)
     behind, before = [], []             # a barrel whose base is farther than the centre goes first
     for i in range(SH.NVERT, SH.NVERT + len(BARRELS), 2):
         (behind if depth[i] > 0 else before).append((barrel(pts[i], pts[i + 1]),) + BARREL_COLOUR)
@@ -365,6 +451,7 @@ def shot_steps(s, joy):
                 sd[idx] = (a + 64, b)
                 if a + 64 >= 64 * SAUCER_HP:
                     s["score"] = (s["score"] + SAUCER_POINTS * (4 - hit[2])) & 0xFFFF     # 300, 200 or 100
+                    s["boom"] = (BOOM_T, hit[0], hit[1])
                 shots[i] = SHOT_DEAD
     s["sd"] = tuple(sd)
     cool = max(0, s["cool"] - 1)
@@ -416,8 +503,8 @@ def particles(plume, below):
             yield ([(x, y), (x + 2, y), (x + 2, y + 1), (x, y + 1)],) + colour + (True,)
 
 
-def polygons(camx, camz, camh, yaw, tilt, below, plume=PL.EMPTY, visited=1, shots=NO_SHOTS, spin=0, crashed=False,
-             sd=EMPTY_SD):
+def polygons(camx, camz, camh, yaw, tilt, below, plume=PL.EMPTY, visited=1, shots=NO_SHOTS, spin=0, crashed=None,
+             sd=EMPTY_SD, boom=NO_BOOM):
     """Everything of a picture in drawing order: (points, ramp, level)."""
     sx, sy = corners(camx, camz, camh)
     cols = SH.matrix(yaw, tilt)
@@ -449,7 +536,7 @@ def polygons(camx, camz, camh, yaw, tilt, below, plume=PL.EMPTY, visited=1, shot
                     yield pts, ramp, L.fogged(level, q)
         if painted and k == painted[2]:
             yield from pad_number(camx, camz, camh, visited, *painted)
-        yield from saucers(camx, camz, camh, k, spin, q, sd)
+        yield from saucers(camx, camz, camh, k, spin, q, sd, boom)
         for at, x, y in dots:                   # over their row's tiles, under the nearer ones
             if at == k:
                 yield ([(x, y), (x + 2, y), (x + 2, y + 2), (x, y + 2)],) + SHOT_COLOUR + (True,)
@@ -457,8 +544,12 @@ def polygons(camx, camz, camh, yaw, tilt, below, plume=PL.EMPTY, visited=1, shot
             for tri in ((0, 1, 2), (0, 2, 3)):
                 yield [shade[i] for i in tri], "craft", 0
             yield from particles(plume, below)
-            if not crashed:                         # a crashed craft is the explosion's cloud
+            if crashed is None:                     # crashed (its age): it implodes, then sparks
                 yield from craft(cols, below)
+            elif crashed < IMP_T:
+                yield from craft(cols, below, crashed >> 1)
+            elif crashed < BOOM_T:
+                yield from craft_sparks(crashed - IMP_T, below)
 
 
 def start():
@@ -467,6 +558,7 @@ def start():
             "yaw": 0, "tilt": 0, "mode": F.LANDED, "timer": 0, "fuel": F.FUEL_MAX, "score": 0, "armed": 0,
             "plume": PL.EMPTY, "rng": PL.SEED, "sd": EMPTY_SD, "pad": 0, "visited": 1, "lives": GM.LIVES, "score": 0,
             "bonus": GM.BONUS, "sub": 0, "win": 0, "emit": 0, "snd": SD.start(), "shots": NO_SHOTS, "cool": 0, "spin": 0,
+            "boom": NO_BOOM,
             "target": next_target(craft_cell(F.STARTX & 0x3FFFF, F.STARTZ & 0x3FFFF), 1)}
 
 
@@ -539,6 +631,8 @@ def tick(state, joy):
     """One video frame of flying (ref/lander_fly.py fly_step without shots)."""
     s = dict(state)
     spin = (state["spin"] + 1) & 255            # the saucers turn on, whatever else starts anew
+    if s["boom"][0]:                            # a burst goes on
+        s["boom"] = (s["boom"][0] - 1,) + tuple(s["boom"][1:])
     exhaust, fresh, burst = (0, 0, 0), False, False
     s["sub"] = (s["sub"] + 1) % GM.BONUS_TICKS
     if s["sub"] == 0 and s["bonus"]:
@@ -589,7 +683,10 @@ def picture(state, stats=None):
     camh, below = F.view(state)
     return render(F.cam_x(state), F.cam_z(state), camh, state["yaw"], state["tilt"], below=below, stats=stats,
                   plume=state["plume"], target=state["target"], visited=state["visited"], shots=state["shots"],
-                  spin=state["spin"], crashed=state["mode"] == F.CRASHED and state["timer"] < F.CRASH_FRAMES, sd=state["sd"])
+                  spin=state["spin"], sd=state["sd"],
+                  crashed=F.CRASH_FRAMES - 1 - state["timer"] if state["mode"] == F.CRASHED and state["timer"] < F.CRASH_FRAMES
+                  else None,
+                  boom=state["boom"])
 
 
 def hud_image(state):
@@ -671,10 +768,11 @@ def radar(img, camx, camz, target=GM.NONE):
 
 
 def render(camx, camz, camh=L.CAMH, yaw=0, tilt=0, below=SH.BELOW, stats=None, plume=PL.EMPTY, target=GM.NONE,
-           visited=1, shots=NO_SHOTS, spin=0, crashed=False, sd=EMPTY_SD):
+           visited=1, shots=NO_SHOTS, spin=0, crashed=None, sd=EMPTY_SD, boom=NO_BOOM):
     img = [[BLACK] * W for _ in range(H)]
     records = [0] * H
-    for pts, ramp, level, *dot in list(polygons(camx, camz, camh, yaw, tilt, below, plume, visited, shots, spin, crashed, sd)):
+    for pts, ramp, level, *dot in list(polygons(camx, camz, camh, yaw, tilt, below, plume, visited, shots, spin, crashed, sd,
+                                                boom)):
         colours = pair(ramp, level)
         spans = spans_of(pts)
         for y, left, right in spans:

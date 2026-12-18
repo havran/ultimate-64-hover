@@ -56,7 +56,12 @@ The game lives in `mega/`; the root folder holds earlier stages (cube, ships, sp
   200 / big 100. Score 16-bit, 5 digits. The HUD redraws only when `m_dirty` is set.
 - **Demo**: F1 on the start screen, or 10 s without a key there. A tape of (stick bits, tick count) pairs (`mega/demo.tape`,
   made by `mega/demo_pilot.py` on the reference) is copied to REU bank 2 at start; `demo_in`
-  replays it. Any real input or the tape's end starts a new game.
+  replays it and plays it again at its end. The button, `=` or SPACE restarts (below).
+- **Restart**: `init` copies the program as loaded ($0801 to `image_end`) to REU bank 2 at `$2000`.
+  RUN/STOP + RESTORE (`nmi_stop`) or ending the demo calls `restart`: the image back by DMA, `WARM = 1`,
+  the start screen shows its list at once.
+- **Bursts** (saucer shot down: `ex_t/ex_bx/ex_bz`; crashed craft: by `f_timer`): 24 ticks, an
+  implosion (8 ticks, points halved every two) then 16 sparks (`bline` from guns.asm, lines 2 px thick).
 - **Start screen** (`start.asm`): detects PAL/NTSC, Ultimate, turbo and REU, shows a checklist,
   waits for SPACE (or F1: the demo; it starts by itself after 10 s without a key).
 
@@ -65,7 +70,7 @@ The game lives in `mega/`; the root folder holds earlier stages (cube, ships, sp
 |---|---|
 | `$02-$FF` | zero page variables |
 | `$0100-$01D5` | stack page: resident code `lowcode.asm` (demo_in, sc_hurt, hnum), copied at start; the stack has `$01D6-$01FF` (deepest seen: 14 B, test_land asserts 16 B of room) |
-| `$0200` | row span counts; `$02A0` world STAGE; `$02C0` saucers; `$02F3` demo variables |
+| `$0200` | row span counts; `$02A0` world STAGE; `$02C0` saucers; `$02F3` demo variables, `$02F8` WARM, `$02F9` the burst's |
 | `$0300` | `scrylo` / LINEB; `$03C9-$03FF` code copied by `low_init` (habs, altcol; full) |
 | `$0400-$047F` | text screen (3 rows); `$0480-$07FF` tables (copied from `low_load`) |
 | `$0801-$3EEF` | BASIC stub `SYS2061`, code and tables (region 1) |
@@ -74,9 +79,10 @@ The game lives in `mega/`; the root folder holds earlier stages (cube, ships, sp
 | `$D000-$DFFF` | I/O; RAM under it (`$01 = $34` while drawing): `$D000` heights of the 16 x 16 tile window, `$D100` its pad flags, `$D200` exhaust, `$D278` drawing code |
 | `$E000` | slope table; `$F000-$FAFF` multiply and 1/z tables (last pages: span patterns) |
 | `$FD00-$FF5F` | per-row extents (oldmin, oldmax, innl, innr); `$FF60-$FFF9` rectangles |
-| REU | bank 0 coarse heights, bank 1 radar rows, bank 2 demo tape |
+| REU | bank 0 coarse heights, bank 1 radar rows, bank 2 demo tape (offset 0) and the program's image (`$2000`) |
 
-Memory is tight: region 1 has 610 B free (`region1_end` to the character set), region 2 ~3 B (check
+Memory is tight: region 1 has 13 B free (`region1_end` to the character set), region 2 ~3 B, the
+drawing under the I/O ~8 B, engine.asm's holes a few (check
 `.cerror` messages and `mega/land.lbl`). The stack page and page 3 hold code copied by `start_up`.
 Copy loops for blocks over 128 bytes must count up (`bpl` fails past 128).
 

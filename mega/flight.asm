@@ -74,6 +74,7 @@ fly_start
         sta f_timer
         sta c_yaw
         sta c_tilt
+        sta ex_t                ; no saucer bursts
         lda #<F_FUELMAX
         sta f_fuel
         lda #>F_FUELMAX
@@ -84,6 +85,10 @@ fly_start
         jmp shots_clear
 
 step    inc spin                ; the saucers turn
+        lda ex_t                ; a saucer's burst goes on
+        beq +
+        dec ex_t
++
         jsr buttons             ; joyval: the joystick, its button, the E key
         lda #0                  ; no exhaust unless the engine works
         sta f_emit

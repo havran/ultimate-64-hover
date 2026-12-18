@@ -1,4 +1,7 @@
 ; BASIC stub and machine setup, entry at $080d
+        .weak
+IMAGE   = 0             ; 1: the program keeps its image in the REU (land.asm)
+        .endweak
 ; ------------------------------------------------------------ BASIC stub
         * = $0801
         .word (+), 10
@@ -14,6 +17,10 @@ start   sei
         txs
         lda #$35                ; all RAM except I/O
         sta $01
+.if IMAGE
+        jsr image_stash         ; the program as loaded to the REU, before anything in it changes
+start_warm                      ; (restart, land.asm: the start again from that image)
+.fi
         lda #$7f                ; no CIA interrupts
         sta $dc0d
         sta $dd0d

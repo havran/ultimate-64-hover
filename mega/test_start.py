@@ -171,10 +171,10 @@ def expect(screen, *parts):
 def main():
     screen, ntsc, starts = run("PAL, all there")
     expect(screen, "VIDEO MODE: PAL", "SYSTEM:     Ultimate 64-II",
-           "TURBO:      Enabled (64 MHz)", "REU:        Enabled", "Press SPACE to start", "RETURN")
+           "TURBO:      Enabled (64 MHz)", "REU:        Enabled", "SPACE to play, F1 for the demo", "RETURN")
     assert ntsc == 0 and starts
     screen, ntsc, starts = run("NTSC, all there", lines=263, cycles=65)
-    expect(screen, "VIDEO MODE: NTSC", "Enabled (64 MHz)", "Press SPACE to start")
+    expect(screen, "VIDEO MODE: NTSC", "Enabled (64 MHz)", "SPACE to play, F1 for the demo")
     assert ntsc == 1 and starts
     screen, ntsc, starts = run("turbo off", speed=1, pace=50)          # at the program's own pace
     expect(screen, "VIDEO MODE: PAL", "NOT ENABLED", "Turbo Control: U64 Turbo Registers", "check again")
@@ -199,7 +199,7 @@ def main():
     expect(screen, "Enabled (64 MHz)")
     screen, ntsc, starts = run("turbo later than the screen waits", after=2_500_000, late=True)
     expect(screen, "NOT ENABLED", "check again")
-    expect(seen["late"], "Enabled (64 MHz)", "Press SPACE to start")
+    expect(seen["late"], "Enabled (64 MHz)", "SPACE to play, F1 for the demo")
     assert starts
     screen, ntsc, starts = run("go poked instead of SPACE", go=True)
     assert starts

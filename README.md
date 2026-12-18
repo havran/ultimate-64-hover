@@ -38,6 +38,7 @@ Tested on one Ultimate 64-II only (firmware 3.15a, 64 MHz, PAL and NTSC).
 |---|---|
 | joystick in port 2, directions, or keys **W A S D** | turns the craft that way and tilts it; a tilted craft drifts |
 | joystick **fire** or the **=** key | the engine: up, and it burns fuel |
+| **RUN/STOP** + **RESTORE** | back to the start screen, at any time |
 | **RETURN** | shoots the two guns on the wings |
 
 The stick and the keys work together, so the whole game can be played on the keyboard. (On the real
@@ -49,9 +50,10 @@ show a phantom key; use one or the other at a time.)
 - The shots fly where the nose points, up to eight in the air, so a tilted craft shoots into the
   ground. They destroy nothing yet.
 - Saucers hover over the land, turning on the spot, with a shadow on the ground. They are the first
-  enemies. They come in three sizes, they are solid (flying into one is a crash, which ends in an
-  explosion) and three shots bring one down; they are back after the next crash. A saucer shot down
-  scores 300 (the small ones, the hardest to hit), 200 or 100 (the biggest).
+  enemies. They come in three sizes, they are solid (flying into one is a crash) and three shots
+  bring one down: it implodes and bursts into sparks, the bigger the saucer the bigger the burst.
+  They are back after the next crash. A saucer shot down scores 300 (the small ones, the hardest to
+  hit), 200 or 100 (the biggest). A crashed craft implodes and bursts too.
 - The radar's dots point to the nearest pad not visited yet. The nine numbers in the top row
   (`PLATFORMS 123456789`) show which pads are done (green) and which are not (red); the next one is white.
 - Land on a pad, gently and nearly level; anything else is a crash. In the bottom row `ALT` is the
@@ -64,7 +66,7 @@ show a phantom key; use one or the other at a time.)
   The score has five digits (it wraps at 65536).
 - **Demo**: press **F1** on the start screen (or touch no key for 10 seconds) and the craft flies itself: it shoots the saucers on its
   way and lands on all nine pads (about five and a half minutes), then starts again, over and over. The
-  joystick's **button**, the **=** key or **SPACE** ends it with a new game of your own (moving the stick does not). The flight is a tape of stick positions in the REU
+  joystick's **button**, the **=** key or **SPACE** ends it and goes back to the start screen (moving the stick does not). The flight is a tape of stick positions in the REU
   (`mega/demo.tape`, made by `mega/demo_pilot.py` on the reference, so it is exactly what the
   reference does).
 
