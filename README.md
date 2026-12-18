@@ -24,8 +24,8 @@ You need:
 
 Copy the file to the Ultimate (USB or FTP) and choose **Run**. A start screen lists what it
 found (PAL or NTSC, the model, turbo, REU), one line a second, says what to switch on if
-something is missing, and waits for **SPACE**. The turbo shows a few seconds after the program
-starts; the screen waits for it.
+something is missing, and waits for **SPACE** (play) or **D** (the demo, below). The turbo shows a
+few seconds after the program starts; the screen waits for it.
 
 PAL: 25 pictures a second. NTSC: 30, with the game at the same speed (there a video frame gets
 five sixths of a tick of the world).
@@ -48,13 +48,20 @@ One hand on the joystick, the other on the E key.
   ground. They destroy nothing yet.
 - Saucers hover over the land, turning on the spot, with a shadow on the ground. They are the first
   enemies. They come in three sizes, they are solid (flying into one is a crash, which ends in an
-  explosion) and three shots bring one down; they are back after the next crash.
+  explosion) and three shots bring one down; they are back after the next crash. A saucer shot down
+  scores 300 (the small ones, the hardest to hit), 200 or 100 (the biggest).
 - The radar's dots point to the nearest pad not visited yet. The nine numbers in the bar at the
   top show which pads are done (green) and which are not (red); the next one is framed.
 - Land on a pad, gently and nearly level; anything else is a crash. The two speeds in the bar are
   green when they are low enough to touch down.
 - Standing on a pad fills the tank. The fuel gauge is at the bottom.
 - A new pad scores 100, plus the fuel left, plus a bonus for being quick. You have three lives.
+  The score has five digits (it wraps at 65536).
+- **Demo**: press **D** on the start screen and the craft flies itself: it shoots the saucers on its
+  way and lands on all nine pads (about five and a half minutes). Any joystick move, button or the E key
+  ends it with a new game. The flight is a tape of stick positions in the REU
+  (`mega/demo.tape`, made by `mega/demo_pilot.py` on the reference, so it is exactly what the
+  reference does).
 
 ## How it works
 
@@ -106,6 +113,8 @@ and the assembler version has to match it pixel for pixel.
 | `saucers.asm`, `saucer_hit.asm` | spinning saucers over the land, crashing into them, shooting them down | `ref_land.py` |
 | `flight.asm`, `plume.asm` | physics, exhaust | `ref_land.py` |
 | `mission.asm` | pads, score, bar, fuel gauge | `mission.py` |
+| `lowcode.asm` | code in the stack's page and in page 3: the saucer's points, the demo's tape player | `test_land.py` |
+| `demo_pilot.py` | the autopilot that records `demo.tape` | |
 | `start.asm` | the start screen: what the machine is; the display's waits for NTSC | `test_start.py` |
 | `sound.asm`, `sound_hud.asm` | sound | `sound.py` |
 | `gen_land.py` | tables, maps and characters (`land*.inc`) | |

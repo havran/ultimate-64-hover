@@ -150,19 +150,6 @@ sc_dead jsr sd_idx
         rts
         .send sc_hole_d
 
-; one more hit (an entry that is another block's goes)
-sc_hurt jsr sd_idx
-        beq +
-        lda sc_bz
-        sta sd_b,x
-        lda sc_bxm
-        sta sd_a,x
-+       lda sd_a,x
-        clc
-        adc #$40
-        sta sd_a,x
-        rts
-
 ; ------------------------------------------------------------ the crash's explosion (plume.asm)
 ; the first ticks of a crash throw out particles in every direction (f_exv = $80 says so)
 crash_burst

@@ -1,4 +1,4 @@
-"""Reference for the objects on the ground (stage 5 of PLAN_LANDER.md): boxes, pyramids,
+"""Reference for the objects on the ground (stage 5 of the Lander plan in docs/HISTORY.md): boxes, pyramids,
 towers and trees standing on flat tiles. lander.asm / objects.asm must match it bit for bit.
 
 An object stands on one tile. Its footprint is the tile shrunk about the crossing of the

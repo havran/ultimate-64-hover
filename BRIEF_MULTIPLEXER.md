@@ -1,7 +1,7 @@
 # Brief for Claude Code: sprite multiplexer independent of turbo speed
 
-Repo: `havran/ultimate-64-hover` (this repo; the "Patrol" game plan is `PLAN.md` on `main`, the Lander
-work is on branch `lander`). First read `CLAUDE.md` and `PLAN.md`. Their rules apply here too:
+Repo: `havran/ultimate-64-hover` (this repo; the "Patrol" game plan was `PLAN.md`, now in `docs/HISTORY.md`, the Lander
+work is on branch `lander`). First read `CLAUDE.md` and the Patrol plan (`docs/HISTORY.md`). Their rules apply here too:
 reply to the user in Slovak, write code and comments in English, label every number as measured
 (py65 / VICE / Ultimate) or estimate, and push nothing.
 
@@ -32,7 +32,7 @@ written in `craft_show` after `wait_flip`. Moving it onto a multiplexer is a sep
     the `.lbl` files and propose where the multiplexer's sprite data goes (e.g. `$7F40-$7FFF` and
     `$FF40-$FFBF` have room for only a few blocks). If anything has to be moved, ask me first.
 - `$01 = $35`, the IRQ vector is `$FFFE`. `lib/fps.asm` has the only raster IRQ today, at line 251
-  (`fps_irq`: frame counter `vbl`, the one-second tick; it saves only A). According to `PLAN.md`,
+  (`fps_irq`: frame counter `vbl`, the one-second tick; it saves only A). According to the Patrol plan,
   splits at lines 65/66 and 202/203 will be added. The multiplexer must share one IRQ scheduler
   with them and must not delay them.
 - **The buffer flip is done by the main loop, not by the IRQ.** `wait_flip` (`lib/video.asm`) waits
@@ -168,7 +168,7 @@ Out of scope for V1: Y expansion, priorities, collisions, sprites in the borders
 - Where to put the sprite data (see the memory notes above) and how many different sprite frames
   are needed?
 - Default `MUXN`: is 32 enough?
-- Should V1 already hook into the raster split from stage 1 of `PLAN.md`, or is it enough that the
+- Should V1 already hook into the raster split from stage 1 of the Patrol plan, or is it enough that the
   scheduler supports fixed events?
 - How should the no-sync flip (SPACE) behave with the multiplexer: tear, or wait for line 251
   when the multiplexer is on?

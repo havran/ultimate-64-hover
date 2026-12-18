@@ -31,7 +31,7 @@ HALF_HI, QUARTER_HI = F.FUEL_MAX >> 9, F.FUEL_MAX >> 10   # fuel >> 8 under thes
 # hires 8 x 8 character in its colour (0 .. 15) on black
 TEXT_W, TEXT_ROWS = 40, 3
 BLANK = (0,) * 8
-LIFE_COL, SIDE_COL, SQUARE_COL, VERT_COL, SCORE_COL, SCORE_DIGITS = 0, 7, 13, 31, 36, 4   # squares: every other cell
+LIFE_COL, SIDE_COL, SQUARE_COL, VERT_COL, SCORE_COL, SCORE_DIGITS = 0, 7, 13, 31, 35, 5   # squares: every other cell
 LABEL_COL, BAR_COL, BAR_CELLS = 2, 6, 32            # in the third row
 # 3 x 5 digits, rows from the top, bit 2 the left column
 FONT = (0o75557, 0o26227, 0o71747, 0o71717, 0o55711, 0o74717, 0o74757, 0o71111, 0o75757, 0o75717,

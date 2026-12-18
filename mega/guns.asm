@@ -24,7 +24,7 @@ buttons lda #$fd                        ; column 1 of the keyboard: E is its bit
         eor #$ff
         and #$3f
         sta joyval                      ; bit 0 up, 1 down, 2 left, 3 right, 4 the engine, 5 the guns
-        rts
+        jmp demo_in                     ; (lowcode.asm) the demo's tape may give it instead
 
 ; ------------------------------------------------------------ the barrels
 ; a line two pixels thick from a barrel's base to its tip (screen points of the craft's model),

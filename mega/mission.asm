@@ -230,7 +230,7 @@ hud_speed
         lda gd + GK_RIGHT
         sta SCREEN + GK_SIDE_COL + 1
         ldy #GK_SIDE_COL + 2
-        ldx #1
+        ldx #2
         jsr hnum
 
         ldx #f_vy - f_vel
@@ -258,7 +258,7 @@ hud_speed
         lsr hcount
         ror hsrc
         ldy #GK_VERT_COL + 1
-        ldx #1
+        ldx #2
 
 ; the number in hsrc / hcount from the power of ten X on, from the bar's column Y on
 hnum    stx hn
@@ -283,7 +283,7 @@ hnum    stx hn
         iny
         ldx hn
         inx
-        cpx #4
+        cpx #5
         bne hnum
         rts
 
@@ -355,8 +355,8 @@ gput    sta COLOUR + GK_BAR_AT,x
 
 bitlo   .byte 1, 2, 4, 8, 16, 32, 64, 128, 0
 bithi   .byte 0, 0, 0, 0, 0, 0, 0, 0, 1
-pow_lo  .byte <1000, <100, <10, <1
-pow_hi  .byte >1000, >100, >10, >1
+pow_lo  .byte <10000, <1000, <100, <10, <1
+pow_hi  .byte >10000, >1000, >100, >10, >1
 
 ; ------------------------------------------------------------ the number on a pad
 ; pad_row, pad_find, pad_number run with $01 = $34

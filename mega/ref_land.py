@@ -29,6 +29,8 @@ import objects as OBJ  # noqa: E402
 import mission as GM  # noqa: E402
 import sound as SD  # noqa: E402
 
+F.LAND_SCORE = 0           # lander_fly's bonus for a landing: this game scores in arrive() only
+
 # the world is world.py's, not lander.py's 64 x 64: the modules that look things up read it through L
 PADS = WD.PADS
 L.MAPN, L.MASK, L.HMAP, L.PADH = WD.N, WD.MASK, WD.HEIGHTS, PADS[0][2]
@@ -134,7 +136,8 @@ SAUCER_HOVER = (48, 64)             # over the tile's ground, by the hash's bit 
 SAUCER_TOP, SAUCER_BOT = 4, 10      # the apexes over and under the rim
 SAUCER_SHIFT = 3                    # the rim's radius is SIN >> 3: 16, a tile across
 SAUCER_RING = 8
-SAUCER_HP = 3                       # shots to bring one down
+SAUCER_HP = 3                  # shots to bring one down
+SAUCER_POINTS = 100         # a size 3 pays this, a size 2 twice, the small size 1 (the hardest to hit) three times
 EMPTY_SD = ((0, 0),) * 8            # the table of the damaged ones: (bx | hits << 6, bz) by (bx ^ bz) & 7
 SAUCER_REACH = 9                    # the craft's centre crashes this far (m times) over or under a saucer's middle
 
@@ -224,7 +227,7 @@ def saucer_probe(sd, camx, camz, tx_, fx_, tz_, fz_, high):
             dx, dz = (tx - tx_ + 1) & 255, (oz - tz_ + 1) & 255
             if dx < 3 and dz < 3 and abs((dx << 5) - 16 - fx_) <= 16 * m and abs((dz << 5) - 16 - fz_) <= 16 * m \
                     and abs(dy) <= SAUCER_REACH * m:
-                return tx >> 3 & 63, oz >> 3 & 63
+                return tx >> 3 & 63, oz >> 3 & 63, m
     return None
 
 
@@ -360,6 +363,8 @@ def shot_steps(s, joy):
                 if not (b == hit[1] and a & 63 == hit[0]):
                     a, b = hit[0], hit[1]
                 sd[idx] = (a + 64, b)
+                if a + 64 >= 64 * SAUCER_HP:
+                    s["score"] = (s["score"] + SAUCER_POINTS * (4 - hit[2])) & 0xFFFF     # 300, 200 or 100
                 shots[i] = SHOT_DEAD
     s["sd"] = tuple(sd)
     cool = max(0, s["cool"] - 1)
@@ -523,7 +528,7 @@ def arrive(s):
     if s["visited"] >> pad & 1:
         return
     s["visited"] |= 1 << pad
-    s["score"] += 100 + (s["fuel"] >> 8) + s["bonus"]
+    s["score"] = (s["score"] + 100 + (s["fuel"] >> 8) + s["bonus"]) & 0xFFFF
     s["bonus"] = GM.BONUS
     s["target"] = next_target(cell, s["visited"])
     if s["target"] == GM.NONE:

@@ -69,7 +69,7 @@ class Banked(list):
     def __init__(self):
         super().__init__([0] * 0x10000)
         self.io = [0] * 0x1000
-        self.reu = bytearray(0x20000)       # 128 KB are used
+        self.reu = bytearray(0x30000)       # 192 KB: bank 2 holds the demo's tape
         self.moved = 0                      # bytes the DMA has carried
         self.stick = 0xFF                   # joystick 2: a 0 bit pulls its line of port A low
         self.keys = set()                   # keys down: (column, row) of the matrix
@@ -732,6 +732,56 @@ def whole_program(pictures, phase, joy):
         assert set(ticks) == {2}, ticks
 
 
+def demo_tape(tape, pictures, what="demo"):
+    """The demo: the joystick comes from a tape in bank 2 of the REU (pairs: stick bits, ticks). The picture's
+    states must be those of the reference run with the same sticks, one for each tick; then the tape ends
+    (a zero count) and a new game starts, or a real input ends the demo at once."""
+    machine = build()
+    labels, mem = machine.labels, machine.mem
+    mem.reu[2 << 16:(2 << 16) + len(tape)] = tape
+    mem[labels["demo"]] = 1
+    sticks = [tape[i] for i in range(0, len(tape), 2) for _ in range(tape[i + 1])]
+    state, tick = G.start(), 0
+    for n in range(pictures):
+        machine.mem[labels["joyinj"]] = 0xFF
+        joys = sticks[tick:tick + G.TICKS]
+        tick += G.TICKS
+        if len(joys) < G.TICKS:
+            break
+        snd = state["snd"]
+        for joy in joys:
+            state = G.tick(state, joy)
+        height = (state["alt"] >> 8) - (G.F.floor_height(state) + G.F.GEAR)
+        state = dict(state, snd=G.SD.sound(snd, state, height))
+        machine.run_to(labels["phase2"], 5_000_000)
+        machine.run_to(labels["frame_done"], 5_000_000)
+        check_state(machine, state, "%s picture %d" % (what, n + 1))
+    assert mem[labels["demo"]] == 1, "the demo ended early"
+    print("%s: %d pictures, %d ticks of the tape, states exact (score %d)" % (what, n + 1, tick, state["score"]))
+    return machine, state
+
+
+def demo_ends():
+    """The end of the tape and a real input both give a new game and clear the flag."""
+    for how in ("tape", "input"):
+        tape = bytes([FIRE | UP, 6, FIRE, 4]) + (bytes([0, 0]) if how == "tape" else bytes([FIRE, 200]))
+        machine = build()
+        labels, mem = machine.labels, machine.mem
+        mem.reu[2 << 16:(2 << 16) + len(tape)] = tape
+        mem[labels["demo"]] = 1
+        for n in range(8 if how == "tape" else 3):
+            if how == "input" and n == 2:
+                machine.mem[labels["joyinj"]] = ~FIRE & 0xFF         # the player takes the stick
+            else:
+                machine.mem[labels["joyinj"]] = 0xFF
+            machine.run_to(labels["phase2"], 5_000_000)
+            machine.run_to(labels["frame_done"], 5_000_000)
+        assert mem[labels["demo"]] == 0, "the demo goes on after %s" % how
+        assert mem[labels["m_visited"]] == 1 and mem[labels["m_lives"]] == 3, how
+        assert how == "input" or mem[labels["f_mode"]] == G.F.LANDED, how
+    print("demo: the end of the tape and a real input both end it with a new game")
+
+
 def main():
     quick = "--quick" in sys.argv
     buttons()
@@ -744,6 +794,8 @@ def main():
         events.append(flight(200, 2))
     flight(48 if quick else 300, 3, "tour")
     mission()
+    demo_ends()
+    demo_tape(bytes([FIRE, 30, FIRE | RIGHT, 40, FIRE | G.JOY_SHOT | UP, 40, 0, 20, FIRE | LEFT, 30]), 20 if quick else 80)
     for key in ("took off", "landed", "crashed"):
         assert any(e[key] for e in events) or quick, "no flight %s" % key
     whole_program(5 if quick else 12, 0, FIRE | UP | G.JOY_SHOT)

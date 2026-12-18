@@ -1,68 +1,140 @@
-# C64 polygon demo (Commodore 64 Ultimate)
+# c64hover: a 3D landing game for the Commodore 64 Ultimate
 
-## Goal
-Smooth filled-polygon 3D (flat shaded, dithered) on a Commodore 64 Ultimate, **one render per frame at 50 Hz (PAL) or 60 Hz (NTSC)**, using FPGA turbo (up to ~48x; some boards 64x) for the CPU budget. If a frame is not finished in time the picture drops to 25/30 Hz, so the frame budget is the primary design constraint.
+## What this is
+A landing game over a filled, 16-colour 3D landscape (inspired by Lander/Zarch/Virus, not a port),
+written in **6502 assembly** for the **Commodore 64 Ultimate / Ultimate 64 Elite II with 64 MHz
+turbo and an REU**. One PRG for PAL and NTSC. It does not run on a stock C64 or in VICE.
+The game lives in `mega/`; the root folder holds earlier stages (cube, ships, sprite lander), see
+`docs/HISTORY.md`. Repository: github.com/havran/ultimate-64-hover, **public, MIT**
+(`models/oolite/` is CC BY-NC-SA 3.0). Branch `megacolour`, `main` is fast-forwarded to it.
 
-Reply to the user in **Slovak**. Code, comments and commit messages in English. Be concise and say plainly what is verified and what is assumed.
+## Working rules
+- Reply to the user in **Slovak**. Code, comments, commit messages and docs in **English**.
+  Be concise and say plainly what is verified and what is assumed.
+- Label every number and claim: **measured (py65 / ue2emu / VICE / real Ultimate)** or **estimate**.
+  Do not claim hardware behaviour you did not measure. Do not pretend something ran.
+- Keep this project in its own repo. Never put C64 code into an unrelated repository.
+- Commit, push, release or upload a GitHub release only when the user asks. The repo is public:
+  check what goes into a push (no secrets, no private data).
+- Exception the user asked for: once a visual change builds, **upload it to the real Ultimate at
+  once** (`python mega/upload.py`), say it is not tested yet, and run the tests in the background.
+  The user looks at the picture and reports.
+- Changing the real Ultimate's settings needs the user's permission.
+- Long jobs (tests, the demo planner, the emulator) run in the background. Do not poll them with
+  short `sleep` loops: it costs tokens. Wait once, for about the expected time.
+- Secrets: the Ultimate's network password is `ULTIMATE_PASSWORD` in the environment or in
+  `E:\Retro Gaming\_commodore64_\_ultimate_64_development_\.env`. Scripts read it via
+  `mega/run.py` and never print it. Never commit `.env`. Never pass the user's email to outside services.
 
-## Hard rules
-- Keep this project in its own directory/repo. Never put C64 code into an unrelated repository (the cloud session may be attached to e.g. a Drupal repo).
-- Never push, open PRs or install things outside the sandbox without being asked.
-- Do not claim hardware behaviour you did not measure. Label every number as **measured (py65 / VICE / real Ultimate)** or **estimate**.
-- The cloud sandbox cannot reach the user's LAN (e.g. the Ultimate at 192.168.x.x). Running on the real machine needs the user's computer (attach a folder via the computer tools) or the user runs the command themselves. Do not pretend it ran.
+## Platform facts (what the code relies on)
+- CPU 6502 (6510) at 64 MHz turbo: `$D031 = $8F` ("Turbo Control" = "U64 Turbo Registers").
+  After `run_prg` the machine stays at 1 MHz for about 3 s: wait 4 s before timing anything.
+- **Bad lines stall the CPU even in turbo** (measured, real Ultimate). The beam-raced picture
+  rewrites `$D011` YSCROLL every line so no bad line happens.
+- REU DMA with turbo: about 0.23 us a byte, about 8 us to set up one transfer (measured, real Ultimate).
+- REST reads/writes of memory (`machine:readmem`) stop the CPU: the picture flickers or shifts.
+  Do not poll memory while the user looks at the picture.
+- The REST video stream call fails on fw 3.15a ("Network Host Resolve Error"). The user sees the
+  picture in their C64U Slim-Viewer or on the monitor and sends screenshots (3x scale, PAL frame 384x272).
+- PAL: 312 lines x 63 cycles, world 50 ticks/s, 25 pictures/s (2 ticks a picture).
+  NTSC: 263 x 65; ticks per picture vary, everything is indexed by ticks.
+- Real machine: Ultimate 64-II, firmware 3.15a, IP 192.168.1.228 (user's LAN; a cloud sandbox cannot reach it).
 
-## Toolchain (all installable with `apt-get install -y 64tass vice`; Python: `pip install py65`)
-- Assembler: `64tass -a -q main.asm -o main.prg -l main.lbl`  (`-l` = label file, `-L` is only a listing; `-D TEST=1` builds the harness variant).
-- Emulator: `x64sc` (VICE 3.7). Ubuntu's package ships **no ROMs**. Use stub ROMs: 8 KB kernal whose reset/IRQ/NMI vectors point to `JMP $E000` at `$E000`, 8 KB basic and 4 KB chargen of zeros. Run headless:
-  `xvfb-run -a -s "-screen 0 800x600x24" x64sc -kernal kernal.rom -basic basic.rom -chargen chargen.rom -drive8type 0 +sound -moncommands mon.txt -limitcycles 3000000 -exitscreenshot shot.png`
-  with `mon.txt` = `load "main.prg" 0 0801` / `g 080d`. (`-sound 0` breaks option parsing; use `+sound`.) Screen shots are for **you** to look at; open them with the image Read tool.
-  The stub KERNAL does not set the CPU port direction `$00 = $2f`, so a write to `$01` does not bank and `$A000`/`$E000` reads stay ROM: set `$00` in the program (as `lander.asm` does). `-exitscreenshot` shows the last finished video frame, often the buffer before the flip: stop with `break <halt>`, `ignore 1 20000`, `g`, then the monitor command `screenshot "x.png" 2` and `quit` (see `vice/run_lander_vice.py`).
-- Cycle-exact logic tests: `py65` (`MPU`, `mpu.processorCycles`). It runs the same PRG as the real thing (TEST build skips VIC setup and raster waits), so correctness and cycles are testable without VICE.
-- Do not run `x64sc` without `-limitcycles` or a timeout.
+## How the game works (mega/land.asm)
+- **Picture**: 320 x 132, any of 16 colours per pixel, no bitmap mode and no sprites: the CPU
+  writes `$D021` in step with the raster beam, a row per raster line. Text rows above/below the
+  picture (HUD bar, fuel gauge) are ordinary VIC text with the game's own 34 hires characters.
+- **Rendering** between two displays, one buffer: phase 1 transforms and walks polygon edges into
+  per-row span lists (no visible byte changes); phase 2, right after a display, clears the last
+  picture's spans and fills the new ones. Flat shading with checkerboard half steps, painter's
+  algorithm, back faces culled.
+- **World**: 512 x 512 tiles (positions wrap). Coarse 128 x 128 height map in the REU; the 12 x 12
+  tile window in view is made while flying (bilinear + noise, flat pads). Trees, houses, towers,
+  rocks and saucers come from a hash of each 4 x 4 block, not from stored data. Nine 3 x 3 pads.
+- **Craft**: polygon model in the same picture, exhaust particles, physics at 50 steps/s. Joystick
+  turns/tilts, fire = engine, E key = guns. Saucers: 3 sizes, 3 hits, points small 300 / medium
+  200 / big 100. Score 16-bit, 5 digits. The HUD redraws only when `m_dirty` is set.
+- **Demo**: D on the start screen. A tape of (stick bits, tick count) pairs (`mega/demo.tape`,
+  made by `mega/demo_pilot.py` on the reference) is copied to REU bank 2 at start; `demo_in`
+  replays it. Any real input or the tape's end starts a new game.
+- **Start screen** (`start.asm`): detects PAL/NTSC, Ultimate, turbo and REU, shows a checklist,
+  waits for SPACE (or D).
 
-## Workflow (reference first)
-1. **Python reference** (`ref/raster.py`) is the spec: integer-only math, same algorithm the 6502 will use (quarter-square multiply, truncating slopes, ordered dither). Tune the look and the algorithm here.
-2. **6502 implementation** must match the reference **pixel for pixel** for every test frame (`run_test.py` decodes the bitmap and compares; it prints cycles per frame). A new feature is not done until this passes. Check that the test is not vacuous.
-3. **Profile** by routine (py65 step loop grouped by label ranges) before optimising. Last profile: row fill 39 %, bitmap clear 30 %, edges 15 %, masked stores 10 %.
-4. **VICE screenshot** to confirm real VIC-II setup (banks, multicolor, flip).
-5. **Real Ultimate** only after 1-4. Report anything not run on hardware as unverified.
+## Memory map (land.prg)
+| address | what |
+|---|---|
+| `$02-$FF` | zero page variables |
+| `$0100-$019F` | stack page: resident code `lowcode.asm` (demo_in, sc_hurt), copied at start; the stack needs ~20 B |
+| `$0200` | row span counts; `$02A0` world STAGE; `$02C0` saucers; `$02F3` demo variables |
+| `$0300` | `scrylo` / LINEB; `$03C9-$03FF` free for copied code |
+| `$0400-$047F` | text screen (3 rows); `$0480-$07FF` tables (copied from `low_load`) |
+| `$0801-$3EEF` | BASIC stub `SYS2061`, code and tables (region 1) |
+| `$3EF0-$3FFF` | HUD character set (VIC bank 0, `$D018 = $1E`) |
+| `$4000-$CFFF` | picture buffer, a page a row: 160 bytes of pixels (2 a byte), then span records. Rows 0-11 (`$4000-$4BFF`) are never shown: code region 2 (up to `prog_end`). At load time the rest holds one-time data that `start_up` copies away (tables, world data, drawing code, start screen, demo tape) before the first clear |
+| `$D000-$DFFF` | I/O; RAM under it (`$01 = $34` while drawing): `$D000` heights of the 16 x 16 tile window, `$D100` its pad flags, `$D200` exhaust, `$D278` drawing code |
+| `$E000` | slope table; `$F000-$FAFF` multiply and 1/z tables (last pages: span patterns) |
+| `$FD00-$FF5F` | per-row extents (oldmin, oldmax, innl, innr); `$FF60-$FFF9` rectangles |
+| REU | bank 0 coarse heights, bank 1 radar rows, bank 2 demo tape |
 
-## Current design (stage A, done)
-- Multicolor bitmap, 160x100 logical pixels; each logical row = 2 raster lines, so pixels are square. 4 colors **fixed for the whole screen**: `$D021` background + screen RAM `$BF` (01 = dark grey, 10 = light grey) + color RAM 1 (11 = white). A cell holds max 4 colors, so shading is 3 greys + dither (2x2 Bayer, 12 levels).
-- Double buffering by switching the **VIC bank** (only the bitmap differs, screen/color RAM stay constant; color RAM `$D800` cannot be double buffered, so never vary it per frame):
-  buffer A = bank 1: screen `$4000`, bitmap `$6000`; buffer B = bank 3: screen `$C000`, bitmap `$E000`. `$D018 = $08`, flip with `$DD00` bits 0-1 (`%10` bank 1, `%00` bank 3).
-  Do **not** put a bitmap in bank 0 or 2 at offset `$1000-$1FFF` (the VIC sees the character ROM there).
-- `$01 = $35` (all RAM except I/O). Code at `$0801` with BASIC stub `10 SYS2061`, `start = $080D`. The PRG must have the stub so "Run PRG" on the Ultimate works.
-- Pipeline: clear back buffer, draw polygons (painter's algorithm, far to near, back faces culled), wait for raster line 251, flip. Edges: 16/8-bit shift-subtract division for the slope, 8.8 x accumulator, per-row `left/right` arrays, span fill with 4-pixel masked edge bytes.
-- Measured with py65 at 1 MHz: avg 139k, max 153k cycles per frame (cube). Budget per frame at 1 MHz: PAL ~19.7k, NTSC ~17.1k cycles, so ~8x (PAL) / ~9x (NTSC) turbo is the minimum; 48x would be ~16 % load. Not yet measured with VIC badline effects or real turbo.
+Memory is **full**: region 2 has ~27 B left, region 1 a few bytes (check `.cerror` messages and
+`mega/land.lbl`). New resident code goes to the stack page or page 3 (copied by `start_up`).
+Copy loops for blocks over 128 bytes must count up (`bpl` fails past 128).
 
-## Hardware notes to respect
-- Turbo (CPU speed menu on the Ultimate, or its registers) breaks **stable raster IRQ** code and some fast loaders. Polygon rendering does not need stable raster; use a plain raster poll or IRQ only to flip buffers.
-- Flip only below the visible area (line >= 251) to avoid tearing; if rendering overruns, the wait naturally skips to the next frame (25/30 Hz). Add a border-color timing bar (`$D020`) at render start/end to see the budget on real hardware.
-- Make animation speed depend on frame counter, not on time, and parameterise PAL/NTSC (frame budget constant only).
-- A program tuned for turbo will not run at full rate on a stock C64. Decide per target and say so.
-- Colors: 16 fixed VIC-II colors; palette variants on the Ultimate change hue, not the count. More colors on screen means per-cell color RAM/screen RAM work (FLI/IFLI), which costs time and is not turbo friendly. Do that only after the polygon core is solid.
+## Workflow: reference first
+1. **Python reference is the spec** (`mega/ref_land.py`, `mega/mission.py`, `mega/world.py`):
+   integer math, the same algorithm as the 6502. Change it first.
+2. **Generate and assemble**:
+   `python mega/gen_land.py` then
+   `tools/64tass/64tass.exe -a -q mega/land.asm -o mega/land.prg -l mega/land.lbl`
+   (`-l` labels, `-D TEST=1` the harness build). Check the exit code and `.cerror` messages.
+3. **py65 tests** compare the 6502 with the reference exactly (picture bytes, text pixels, game
+   state, SID registers, cycles):
+   `python mega/test_land.py --quick` (~9 min), full run without `--quick` (long; run it from a
+   copy of the tree, it reassembles sources while running), `--ntsc`, `python mega/test_start.py`.
+   A feature is not done until these pass. py65 is in `tools/py65` (works from this tree).
+4. **ue2emu** (emulator of the Ultimate 64-II with real firmware, on the user's PC) for the whole
+   program with REST, turbo, REU. Results are **measured (ue2emu)**, not hardware.
+5. **Real Ultimate**: upload, the user watches and reports.
 
-## Running on a real Ultimate (needs the user's network)
-- The Ultimate has a REST API (`/v1/...`, e.g. `runners:run_prg`) and FTP. **Check the docs for the user's firmware before using a command**; send the PRG with the documented upload method, e.g. `curl -X POST --data-binary @cube.prg http://<ip>/v1/runners:run_prg`. If the machine is not reachable from the sandbox, give the user the exact command to run themselves and ask for the observed result (fps feel, border timing bars, artefacts).
+## Commands
+- Upload and run on the real Ultimate: `python mega/upload.py [prg]` (FTP to
+  `/USB1/_ultimate_64_games_/c64hover.prg`, read back, `runners:run_prg?file=`).
+- `python mega/run.py land` / `land go` (build, POST to `runners:run_prg`, past the start screen,
+  measure rates; this polls memory, so not while the user watches); `run.py joy up fire` holds inputs.
+- REST API: `http://<ip>/v1/...` with header `X-Password`; check the firmware's docs before using a
+  new call: https://1541u-documentation.readthedocs.io/en/latest/api/api_calls.html
+- Demo tape: `python mega/demo_pilot.py` (13-25 min, writes `mega/demo.tape`; the tape must fit
+  below `$D000` in the PRG, ~6 KB).
+- ue2emu: read `E:\Retro Gaming\_commodore64_\_emulators_\ue2emu-0.8.0-windows-x86_64\AI_OVLADANIE.md`
+  (Slovak). Own headless instance, from that folder, with a **copy** of the flash file:
+  `ue2emu.exe run --firmware firmware\update.ue2 --flash flash_claude.bin --roms firmware\roms --net user --hostfwd tcp:8091:80 --control 127.0.0.1:6411 --headless`.
+  REST then on `127.0.0.1:8091` after ~20 s of boot; it runs ~2.5x slower than real time.
+  An already running ue2emu belongs to the user: do not close it, stop only your own by process id,
+  never share its `flash.bin`, keep ports on 127.0.0.1. Delete your flash copy afterwards.
+- Windows: the Bash tool is Git Bash; write long scripts to files instead of heredocs. PIL and
+  numpy are not installed (decode PNGs with zlib).
 
-## Roadmap
-- A. Done: reference + 6502 fill + double buffer + VICE check. (Last py65 + VICE re-run after adding the SYS stub was interrupted, so re-run both first.)
-- B. Rotation + perspective in 6502 (8.8 fixed point, quarter-square table, sine table, reciprocal table instead of division). Match the reference pixel for pixel.
-- C. Clipping, more objects/polygons, larger scenes; measure polygons per frame against the budget.
-- D. Cheaper clear (erase only used rows / bounding box), inline `putm`, reciprocal slopes. Optimise only what the profile shows.
-- E. Color: per-object color via screen RAM per cell (double buffered screen RAM), then FLI/IFLI experiments.
-- F. Real-hardware tuning with the user.
+## Tools and references
+- **64tass** (`tools/64tass/64tass.exe`), **py65** (`tools/py65`), Python 3.
+- **X64 IDE** (https://x64ide.com/, installed by the user): edits the HUD characters.
+  `python mega/gen_ide.py` writes `art/hud.web64proj` (kept if it exists, `--force` overwrites);
+  after the user redraws and saves, `python mega/ide_import.py` takes the shapes to
+  `mega/chars_edit.json`, which `mission.py` reads. Its MCP/automation is not verified: use the project file.
+- **VICE** (`x64sc`) only for the earlier stages (no turbo, no Ultimate REU timing). Never run it without `-limitcycles`.
+- References: Ultimate docs (link above), VIC-II timing (Christian Bauer's "The MOS 6567/6569
+  video controller"), 6502 instruction set and C64 memory map (e.g. `sunsided/6502-skills`).
 
-## Optional helpers (verify they are maintained before relying on them)
-- MCP: `cliffhall/mcp-c64` (64tass build + run), `simen/vice-mcp` or `barryw/vice-mcp` (VICE debugging), `c64bridge` (real Ultimate via REST), TRX64/C64RE (cycle-accurate emulator with JSON-RPC, reverse-engineering oriented).
-- Skills: `sunsided/6502-skills` (instruction set, memory maps, C64 I/O reference).
+## Plan
+`PLAN.md`: steps done, steps asked for next, ideas not decided. Keep it current when a step is done.
 
-## Layout
+## Layout (mega/)
 ```
-ref/raster.py   reference rasterizer and polygon export
-gen_data.py     writes data.inc (frames, dither patterns, row tables)
-main.asm        6502 program (TEST=1 for the harness)
-run_test.py     py65: pixel compare + cycles per frame
-vice/           stub ROMs, mon.txt, screenshots
+ref_land.py, mission.py, world.py, objects.py, sound.py   reference (spec)
+gen_land.py        writes the .inc files (fonts, tables, demo tape) from the reference
+land.asm           the game; includes engine, world, flight, tri, draw, guns, shots, saucers,
+                   saucer_hit, plume, mission, sound, start, lowcode
+test_land.py       py65 tests against the reference; test_start.py the start screen
+demo_pilot.py      autopilot that makes demo.tape
+run.py, upload.py  the real Ultimate (REST, FTP); capture.py (video stream, not working on 3.15a)
+gen_ide.py, ide_import.py   X64 IDE character project
 ```

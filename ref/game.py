@@ -1,4 +1,4 @@
-"""Spec of the game screen (ship.asm -D GAME=1), see PLAN.md, stage 1.
+"""Spec of the game screen (ship.asm -D GAME=1), see the Patrol plan in docs/HISTORY.md, stage 1.
 
     character rows 0-1     hires text
     character rows 2-18    multicolor 3D view, logical rows 8-75

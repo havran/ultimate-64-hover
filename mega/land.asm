@@ -673,6 +673,7 @@ start_up
         jsr copy_data           ; before the picture is cleared: they load there
         jsr qtab_init
         jsr reu_init
+        jsr low_init            ; the low code (lowcode.asm) and the demo's tape
         ldx #SCRBOT
 -       lda #255
         sta oldmin - 1,x
@@ -727,6 +728,35 @@ copy_data
 
 qtab_init
         #qtabinit
+
+; the code for the stack's page, the tape to bank 2 of the REU
+low_init
+        ldx #0                  ; (more than 128 bytes: count up)
+-       lda low1_load,x
+        sta $0100,x
+        inx
+        cpx #low1_end - low1_load
+        bne -
+        lda #0
+        sta tp_cnt
+        sta tp_lo
+        sta tp_hi
+        sta $df04               ; the REU's address 0 in bank 2
+        sta $df05
+        sta $df0a
+        lda #2
+        sta $df06
+        lda #<tape_load
+        sta $df02
+        lda #>tape_load
+        sta $df03
+        lda #<(tape_end - tape_load)
+        sta $df07
+        lda #>(tape_end - tape_load)
+        sta $df08
+        lda #$90                ; C64 -> REU, now
+        sta $df01
+        rts
 
 reu_init
         #reuinit
@@ -801,4 +831,8 @@ copy_rects
         rts
 
         .include "start.asm"
+        .include "lowcode.asm"
+tape_load
+        .include "land_demo.inc"        ; the demo's tape, stashed into the REU by start_up
+tape_end
         .cerror * > $d000, "the program loads into the I/O"

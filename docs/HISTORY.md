@@ -572,7 +572,7 @@ through the API: take off, flight, crash and new start. NTSC has not been tried.
 
 ## Lander: step 6, the panel (`lander_fly.prg`)
 
-Stage 4 of `PLAN_LANDER.md`. Spec `ref/lander_panel.py`, code `panel.asm`.
+Stage 4 of the Lander plan (below). Spec `ref/lander_panel.py`, code `panel.asm`.
 
 - The panel stands in the five character rows that the landscape does not draw (bitmap
   rows 20 to 24), so it needs no raster split and is double buffered like the picture.
@@ -898,10 +898,237 @@ craft's height can only come from the vertical multiplexer, not from horizontal 
 written to a value behind the beam, VICE starts the sprite at once at the beam: not relied on,
 not checked on the real chip.)
 
+## Plan: a small space game, "Patrol" (draft, 13 Dec 2026)
+
+Formerly `PLAN.md`, translated from Slovak. Never built past stage 1; the project turned to the
+landscape game below.
+
+Working title **Patrol** ("Hliadka"). An original game on our engine: you sit in a ship, turn in
+space, a radar shows the surroundings, and you shoot attacking ships that come in waves. Goal:
+50 FPS on the Ultimate 64 in turbo mode (a stock C64 would only run it slowly).
+
+### Screen
+
+The whole screen stays a **bitmap**; only the mode changes: a raster interrupt switches the
+multicolour bit in `$D016`. Text and instruments are **hires** (320 px wide), the 3D view multicolour.
+
+```
+rows 0-1      SCORE 001250   COBRA3   DIST 0.8   FPS 50      hires, 2 x 40 characters
+rows 2-18     ..........................................     multicolour, 160 x 68
+                                 +                           sight in the middle
+rows 19-24    speed ||||     ( radar )     energy ||||       hires, 6 rows
+```
+
+- **3D view:** 17 character rows, i.e. 160 x 68 logical pixels (then 160 x 100). The projection
+  centre moves from y = 50 to y = 42.
+- **Why not character mode:** it would need its own character set in both VIC banks and a second
+  screen setup. A hires bitmap uses the same memory as now; one register changes. Text changes
+  rarely, so the speed of characters is not needed.
+- **Switching without flicker:** the last line of text (raster 66 on PAL) and the first line of
+  the instruments (203) stay empty, black in both modes. On such a line it does not matter if the
+  interrupt comes a little early or late, so no stable raster is needed. **In turbo mode this has
+  to be checked on the real machine**; VICE has no Ultimate turbo.
+- **Radar as in Elite:** an ellipse, each ship a dot with a vertical stalk (height above or below us).
+- **Instruments and text** are drawn only when they change, but into both buffers. Clearing and
+  filling the 3D part is limited to the view.
+- **Colours:** in hires each 8 x 8 cell has two colours; two radar contacts in one cell fight over
+  the colour. The 3D view keeps today's colours.
+
+### Controls (joystick in port 2)
+
+| input | action |
+|---|---|
+| left / right | roll |
+| up / down | pitch |
+| button | laser |
+| `,` and `.` | slower, faster |
+| RUN/STOP | pause |
+
+SPACE toggles free running today; in the game it stays only as a debug switch.
+
+### Key technical decision: turning the world
+
+Today each ship has three angles and a matrix is built from them. For a player who rolls and
+pitches, angles cannot be combined like that. Proposal:
+
+- the world stands still; **the player has a position and an own orientation matrix**,
+- each frame: a ship's position relative to the player = the player's transposed matrix x (ship - player),
+- a ship's orientation on screen = player matrix x ship matrix (estimate about 3 000 cycles a ship),
+- the player's matrix has to be re-orthogonalised now and then, or errors distort it.
+
+Try this in the Python reference before the first instruction is written.
+
+### Stages
+
+Each stage: reference in Python first, then 6502, pixel test in py65, picture in VICE, and last a
+test on the real machine.
+
+| # | content | done when |
+|---|---|---|
+| 0 | finish the optimisations | tests pass, measured on the Ultimate |
+| 1 | screen layout: 68-row view, hires text and instrument frame, raster split | ships are clipped to the view, nothing flickers on the machine |
+| 2 | player camera and joystick; ships out of view not drawn, distant ones as a dot | you can turn round and find the ships |
+| 3 | star dust | direction and speed of flight are visible |
+| 4 | radar, speed, energy | the radar agrees with what is seen ahead |
+| 5 | laser, hits, explosion | a ship can be shot down |
+| 6 | enemy behaviour, waves, score, game over, title | can be lost and played again |
+| 7 | sounds (SID) | laser, hit, explosion |
+| 8 | tuning on the machine, NTSC | keeps the frame rate |
+
+### State (end of 13 Dec 2026): stage 1 in progress
+
+Done: the screen's reference `ref/game.py` (view, texts, instruments, sight), layout agreed.
+`ref/scene.py` can draw into a window. No 6502 part yet.
+
+Next steps (as planned then):
+
+1. `game.asm`: `GAME = 1`, `VIEWER = 1` and `.include "ship.asm"`, so that the demos do not change
+   (compare the `.prg` byte for byte). `run_test.build` must call `gen_ship` for it too.
+2. `poly16.asm`: constants `VTOP`/`VBOT` (demos 0/100, game 8/76) in `clamp_row` and `edge16`;
+   `SCR_CY` 42 for the game.
+3. `hud.asm` at `$9000` (below `$4000` only about 1.4 KB is left): instruments and labels into both
+   buffers at start, the target's name, FPS and the sight every frame.
+4. Raster split: an interrupt on line 65 waits for 66 and switches multicolour on (`$D016` = `$18`),
+   on line 202 waits for 203 and switches hires (`$08`); the frame counter stays on 251.
+5. `gen_ship.py`: `hud.inc` (font, instruments), objects from `ref/game.py`, character numbers
+   instead of offsets in the game's model records.
+6. `run_game_test.py` (whole bitmap and colours, clipping top and bottom) and `vice/run_vice.py --game`.
+
+### Budget
+
+**Memory:** about 19 KB free (from the build after the optimisations). Below `$4000` only 1.4 KB
+is left, so the game's code would go to `$9000-$BFFF` (12 KB). The `.prg` would grow to about
+48 KB, or the code moves itself into place at start.
+
+**Time (estimate):** a lower view saves part of the fill; camera, stars, radar and logic use it up
+again. Planned for 6 ships at once at 50 FPS, 8 possible; to be checked after stage 2.
+
+### Open questions (then)
+
+- The Oolite ships are for non-commercial use only. For a freer game, own models are needed.
+- How many kinds of enemies to start with? Proposed: three.
+
+## Plan: the landscape game, "Lander" (draft, 14 Dec 2026)
+
+Formerly `PLAN_LANDER.md`, translated from Slovak. This sprite based lander (root folder) led to
+the game in `mega/`, which later replaced sprites and the bitmap with the beam-raced picture.
+
+Working title **Lander**. Own design in the genre "a craft flies low over a landscape": own models,
+colours, map and rules; from the classic games of the genre only the general technique is taken.
+Goal: 50 FPS on the Ultimate 64 (64 MHz, PAL); a stock C64 would only run it slowly.
+
+### State (14 Dec 2026)
+
+Done and checked (py65 pixel for pixel, Ultimate 64-II):
+
+- landscape of 12 x 12 tiles, camera with a fixed orientation (view "d", ~25 degrees below the
+  horizon), one tile = one quad, non-monotone ones as two triangles,
+- colours V2 (tile class in screen RAM: land, sea, pad),
+- fog in the 2 back rows; the bottom 5 character rows are not drawn (room for a panel),
+- map 64 x 64, repeating (torus), no edges,
+- Ultimate: 50 FPS at 64 and 48 MHz; unsynchronised 97 to 112 FPS at 64 MHz (`$8F`) and 67 to 78
+  FPS at 48 MHz with bad lines (`$0E`). So for the craft and objects about a quarter of a frame is
+  left at 48 MHz, about half at 64 MHz.
+
+Programs: `lander_v2_d_cut5.prg` (fixed path), `lander_joy.prg` (joystick). Details and numbers in
+the Lander sections above (steps 1 to 3).
+
+Stage 1 done (py65, VICE, Ultimate via the API); the real joystick still to try: up/down forwards
+and backwards, left/right sideways, fire + up/down height. The worst frame is at low height
+(765k cycles, estimated 81 % at 48 MHz and 61 % at 64 MHz), so at 48 MHz only about a fifth of a
+frame is left for the craft.
+
+Stage 2 done (py65, VICE, Ultimate via the API): an own craft ("beetle") drawn at run time into 4
+multicolour sprites (2 x 2), a shadow in the bitmap, the camera follows the craft, the craft turns
+into the direction of flight and tilts. Program `lander_craft.prg`. Sprites leave all colours to
+the landscape; four sprites stay free for shots and enemies (and a multiplexer).
+
+Stage 3 done (py65, VICE, Ultimate via the API): thrust on fire, gravity, drag, ceiling, landing
+only on a pad (slow and nearly level), otherwise a crash and a restart on the pad. Program
+`lander_fly.prg`. The camera does not go below height 140; near the ground the craft moves down
+the screen to its shadow. Flight constants in `ref/lander_fly.py`.
+
+Stage 4 done (py65, VICE, Ultimate via the API): the panel in the cut rows, straight in the bitmap
+(fuel as a bar, height above ground, horizontal and vertical speed, score); fuel burns with thrust
+and refills on a pad; the score is given for landing after a flight at least 30 units high. No
+raster split needed. Spec `ref/lander_panel.py`, code `panel.asm`. Later: hovering burns 20 units
+a frame of 20480 (about 20 s), side thrust a quarter, and exhaust dots fly behind the craft
+(sprites 4 to 7, `ref/lander_plume.py`, `plume.asm`).
+
+Stage 5 done in py65 and VICE: box, pyramid, tower, tree and tall tower (double, on low terrain) on
+flat tiles, 179 objects on the map, drawn right after their tile (`ref/lander_objects.py`,
+`objects.asm`). Objects use two global colours (black and light green, 5 tones), so they do not
+change cell colours and cause no colour clashes with the landscape at their edges. Cost at 1 MHz:
+box about 16 000, pyramid 15 000, tower 20 000, tree 11 000 cycles; worst frame 864 822 cycles.
+Hitting an object is a collision (the floor over its footprint is its top, never a landing). The
+craft hides behind nearer objects (software mask: sprite pixels are cleared wherever something
+nearer was drawn after the craft's shadow; `cover` in `craft.asm`), costing about 0.6 % of a frame
+(Ultimate, measured); the exhaust is masked too. A sprite multiplexer (`mux.asm`,
+`ref/lander_mux.py`) gives shots and enemies whichever sprites are free (the craft and exhaust have
+fixed ones, 6 sprites chained over two frames, so 2 are always free); about 0.6 % of a frame
+(Ultimate, measured), checked by VICE with 15 sprites. Shots (`ref/lander_shots.py`, `shots.asm`):
+RETURN or fire of the joystick in port 1, 4 shots, they die by time or by the ground; hills and
+objects nearer than a shot hide it (each shot has its own sprite block, clipped after the landscape
+is drawn); py65 and VICE agree. Left: cheaper drawing, enemies.
+
+### Key decision: the camera does not turn
+
+The camera keeps a fixed orientation and only follows the craft (x, z, possibly height). Only the
+craft turns. That keeps the landscape's projection cheap (1/z once a row). Turning the whole
+landscape would mean 1/z for every corner and a different drawing order; not for now.
+
+### Stages
+
+Each stage: reference in Python first, then 6502, pixel test in py65, VICE, and last a test on the machine.
+
+| # | content | done when |
+|---|---|---|
+| 1 | camera follows a point instead of a fixed path; smooth movement in all directions (also backwards and sideways), camera height | the map can be "flown" with the joystick without a craft |
+| 2 | craft: own model, turning (heading and tilt), drawn into the landscape at the right place in the row order, shadow on the ground | the craft is visible and does not break the order with the landscape |
+| 3 | physics: thrust, gravity, inertia; ground height under the craft, landing on a pad, crash | take off, fly over, land |
+| 4 | panel in the cut bottom: fuel, height, speed, score (hires or cell colours) | the numbers agree with the flight |
+| 5 | objects on the ground (box, pyramid, tower, tree) drawn with the row they stand in | they do not show through hills (done, py65 and VICE) |
+| 6 | shots, particles, enemies, mission goals | playable |
+| 7 | sounds (SID) | engine, shot, explosion |
+| 8 | a larger world: map in the REU or heights computed on the fly; NTSC; tuning on the machine | the world does not repeat every 64 tiles |
+
+### Speed (what can still be gained)
+
+By the profile, time goes mainly to the per-polygon overhead (edges, division, row setup), not to
+writing bytes. Next steps if room is needed for the craft and objects:
+
+1. Compute each edge shared by neighbouring tiles once (today it is divided and walked twice).
+2. Cheaper setup of short rows (1 to 2 bytes).
+3. Clear only what the new frame does not cover (today ~6 % of the time).
+
+### Final recommendation: 25 pictures/s (PAL) and 30 pictures/s (NTSC)
+
+If time runs short at the end (above all at 48 MHz or with more objects), the cheapest speed-up is
+to render only every second vblank. Not done; a recommendation:
+
+- **Why not 24:** 24 does not divide 50 or 60; every few frames one would be doubled and judder.
+  Every second vblank gives 25 (PAL and SECAM, 50 Hz) and 30 (NTSC, 60 Hz), both smooth.
+- **Time:** the frame budget doubles. The worst frame is 790 011 cycles (py65, 1 MHz, without bad
+  lines), estimated 42 % of a frame at 25 Hz on 48 MHz (today 84 % at 50 Hz).
+- **Physics in real time:** gravity, thrust, drag, fuel use and exhaust particles are per frame
+  today. At 25 Hz everything would slow to half and NTSC would differ from PAL, so the constants
+  must be recomputed per time step (1/25 s and 1/30 s): the reference (`ref/lander_fly.py`,
+  `ref/lander_plume.py`) and the tests parameterised by the TV standard.
+- **Where:** `wait_flip` waits for two vblanks instead of one (`vbl` already counts the IRQ on line
+  251); the start screen already knows the standard (`b_pal`).
+- **Unverified:** how it looks and handles at 25 Hz on the machine.
+
+### Open questions (then)
+
+- Controls: joystick (turning + thrust), or a mouse as in some games of the genre?
+- Panel: hires text through a raster split (as in the "Patrol" plan), or only cell colours?
+- Check on the machine whether fog and the cut are enough against popping at the sides; if not,
+  add columns at the back or a frame.
+
 ## Notes
 
-- Stage A was rewritten from the description in `CLAUDE.md`; the original sources
-  were not on this computer, so the older figures there (139k / 153k) do not apply.
+- Stage A was rewritten from the description in `CLAUDE.md` of that time; the original sources
+  were not on this computer, so the older figures given there (139k / 153k) do not apply.
 - A single convex cube needs no depth sorting; back face culling is enough. Sorting
   comes with more objects (step C).
 - Edge slopes still use shift and subtract division; the reciprocal table is used

@@ -61,7 +61,7 @@ def main():
                         ("SH_WHITE", list(G.RAMPS).index(G.SHOT_COLOUR[0]) * 16 + G.SHOT_COLOUR[1]),
                         ("SH_BARREL", list(G.RAMPS).index(G.BARREL_COLOUR[0]) * 16 + G.BARREL_COLOUR[1]),
                         ("SC_HOVER0", G.SAUCER_HOVER[0]), ("SC_HOVER1", G.SAUCER_HOVER[1]),
-                        ("SC_REACH", G.SAUCER_REACH), ("EXPLODE_EMIT", G.EXPLODE_EMIT)):
+                        ("SC_REACH", G.SAUCER_REACH), ("EXPLODE_EMIT", G.EXPLODE_EMIT), ("SAUCER_POINTS", G.SAUCER_POINTS)):
         out.append("%s = %d" % (name, value))
     assert L.T == 32 and L.FOGROWS == 2 and L.MAPN == 512 and G.WD.C == 128 and G.CY >= 0
     assert G.RADAR_X == 0 and G.RADAR_W % 4 == 0                       # world.asm
@@ -128,6 +128,12 @@ def main():
                           bytes_block("sv_dh", [0] * 8 + [G.SAUCER_TOP, -G.SAUCER_BOT & 255] + [0x80] * 4),
                           bytes_block("sc_col", [colour(G.SAUCER_BOT_COLOURS[i & 1]) for i in range(8)]
                                       + [colour(G.SAUCER_TOP_COLOURS[i & 1]) for i in range(8)] + [colour(G.SAUCER_SHADOW)])])
+    # the demo's tape: (stick bits, ticks) pairs from mega/demo.tape, ended by a zero count
+    tape_file = os.path.join(HERE, "demo.tape")
+    tape = bytes(open(tape_file, "rb").read()) if os.path.exists(tape_file) else b""
+    assert len(tape) % 2 == 0 and all(tape[i + 1] for i in range(0, len(tape), 2)), "a tape entry with no ticks"
+    write("land_demo.inc", ["        .byte " + ", ".join(map(str, tape[i:i + 16])) for i in range(0, len(tape), 16)]
+          + ["        .byte 0, 0"])
     game = G.GM
     start = G.start()
     roof, land = ramps.index("roof") * 16 + 6, ramps.index("land") * 16 + 6
@@ -144,7 +150,7 @@ def main():
                         ("GK_LEFT", game.LEFT_GLYPH), ("GK_RIGHT", game.RIGHT_GLYPH), ("GK_UP", game.UP_GLYPH),
                         ("GK_DOWN", game.DOWN_GLYPH), ("DIGIT_RED", roof), ("DIGIT_GREEN", land)):
         out.append("%s = %d" % (name, value))
-    assert game.NONE == 255 and game.WIN_TICKS < 256 and len(G.PADS) == 9 and game.SCORE_DIGITS == 4
+    assert game.NONE == 255 and game.WIN_TICKS < 256 and len(G.PADS) == 9 and game.SCORE_DIGITS == 5
     assert G.RADAR_Y == game.HUD_H and game.BAR_CELLS * 8 == F.FUEL_MAX >> 6
     # the character set: the blank is character $ff (its last byte, $3fff, is what the VIC shows where
     # it has no row), the others lie right under it

@@ -52,6 +52,7 @@ st_print   .macro
 check_machine
         lda #0
         sta st_go
+        sta demo
         sta $d020
         sta $d021
 st_pace lda #50                 ; video frames before each line of the check list: a second
@@ -108,7 +109,14 @@ st_wait lda st_go
         bne st_done
         jsr st_space
         beq st_done
-        jsr st_tdetect          ; the setting can change meanwhile (the Ultimate's menu)
+        jsr st_dkey             ; D: the demo, if the machine is fit
+        bne +
+        lda st_missing
+        bne +
+        lda #1
+        sta demo
+        bne st_done
++       jsr st_tdetect          ; the setting can change meanwhile (the Ultimate's menu)
         cmp st_turbo
         beq +
         sta st_turbo
@@ -164,6 +172,17 @@ st_space   lda #$ff
         sta $dc00
         lda $dc01
         and #$10
+        rts
+
+; Z set while D is down
+st_dkey    lda #$ff
+        sta $dc02
+        lda #0
+        sta $dc03
+        lda #$fb
+        sta $dc00
+        lda $dc01
+        and #$04
         rts
 
 ; until SPACE is up for a frame
@@ -646,7 +665,7 @@ st_s_fix_t3 #st_str ST_NEXT, ST_LABEL, ST_CGREY, " (64 MHz needs an Ultimate 64-
 st_s_fix_r1 #st_str ST_NEXT, ST_LABEL, ST_CYELLOW, "Menu, C64 and Cartridge Settings:"
 st_s_fix_r2 #st_str ST_NEXT, ST_LABEL, ST_CWHITE, " RAM Expansion Unit: Enabled"
 st_s_fix_r3 #st_str ST_NEXT, ST_LABEL, ST_CGREY, " (the world is kept there)"
-st_s_start  #st_str 24, 10, ST_CLGREEN, "Press SPACE to start"
+st_s_start  #st_str 24, 5, ST_CLGREEN, "SPACE to play, D for the demo"
 st_s_retry  #st_str 24, 7, ST_CYELLOW, "Press SPACE to check again"
 
 st_go      .byte 0
