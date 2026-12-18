@@ -222,10 +222,10 @@ def cells_image(cells):
 
 
 # ------------------------------------------------------------ the number on a pad
-# the digit lies on the left part of the pad, where the craft standing in the middle does not hide
-# it: cells 8 units wide from DIGIT_X, 13 units deep down from DIGIT_Z (from the pad's near left
-# corner, the glyph's top row the farthest)
-DIGIT_X, DIGIT_Z, CELL_W, CELL_D = 2, 92, 8, 13
+# the digit lies in the middle of the pad (96 x 96 units; the craft standing there hides part of it):
+# cells 8 units wide from DIGIT_X, 13 units deep down from DIGIT_Z (from the pad's near left corner,
+# the glyph's top row the farthest). 3 cells = 24 wide, 5 = 65 deep: 36 left and right, 15 over and under.
+DIGIT_X, DIGIT_Z, CELL_W, CELL_D = 36, 80, 8, 13
 # every digit as rectangles (column, column after, row, row after)
 RECTS = {
     1: ((1, 2, 0, 5), (0, 1, 1, 2), (0, 3, 4, 5)),
