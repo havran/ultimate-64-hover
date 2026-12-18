@@ -14,6 +14,8 @@ shots_clear
         sta sh_cool
         ldx #SHOT_N - 1
 -       sta sh_life,x
+        sta sd_a,x              ; and the saucers shot down are back
+        sta sd_b,x
         dex
         bpl -
         rts
@@ -115,7 +117,8 @@ gmove   lda sh_life,x
         jsr ground_go
         ldx sh_i
         cmp sh_ah,x
-        bcc gnext
+        bcs gkill
+        jmp sc_shot                     ; (a saucer in the way) and on to gnext
 gkill   lda #0
         sta sh_life,x
 gnext   dex
@@ -411,12 +414,12 @@ c_ry    .fill C_NALL, 0
 c_rz    .fill C_NALL, 0
 
 sh_life .fill SHOT_N, 0                 ; ticks left, 0: free
-sh_xl   .fill SHOT_N, 0
-sh_xh   .fill SHOT_N, 0
-sh_zl   .fill SHOT_N, 0
-sh_zh   .fill SHOT_N, 0
+sh_xl   .fill SHOT_N + 1, 0            ; (one more: the craft's, for saucer_hit.asm)
+sh_xh   .fill SHOT_N + 1, 0
+sh_zl   .fill SHOT_N + 1, 0
+sh_zh   .fill SHOT_N + 1, 0
 sh_al   .fill SHOT_N, 0
-sh_ah   .fill SHOT_N, 0
+sh_ah   .fill SHOT_N + 1, 0
 sh_vx   .fill SHOT_N, 0
 sh_vz   .fill SHOT_N, 0
 sh_vyl  .fill SHOT_N, 0

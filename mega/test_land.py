@@ -211,6 +211,7 @@ def check_shots(machine, state, what):
 def put(machine, state):
     put_plume(machine, state)
     put_shots(machine, state)
+    put_sd(machine, state)
     machine.mem.io[0x400:0x419] = list(state["snd"]["sid"])
     want = fields(state)
     for name, size in FIELDS:
@@ -236,9 +237,20 @@ def check_plume(machine, state, what):
     assert mem[labels["pl_rng"]] == state["rng"], "%s: the random number" % what
 
 
+def put_sd(machine, state):
+    for i, (a, b) in enumerate(state["sd"]):
+        machine.mem[machine.labels["sd_a"] + i], machine.mem[machine.labels["sd_b"] + i] = a, b
+
+
+def check_sd(machine, state, what):
+    got = tuple((machine.mem[machine.labels["sd_a"] + i], machine.mem[machine.labels["sd_b"] + i]) for i in range(8))
+    assert got == state["sd"], "%s: the saucers hit %s, want %s" % (what, got, state["sd"])
+
+
 def check_state(machine, state, what):
     check_plume(machine, state, what)
     check_shots(machine, state, what)
+    check_sd(machine, state, what)
     sid = tuple(machine.mem.io[0x400:0x419])
     assert sid == state["snd"]["sid"], "%s: the SID's registers %s, want %s" % (what, sid, state["snd"]["sid"])
     want = fields(state)
@@ -276,7 +288,27 @@ def near_saucer(rnd):
     tx, tz, _ = rnd.choice(SAUCER_VIEWS)
     camx, camz = tx * 256 + rnd.randrange(256), tz * 256 + rnd.randrange(256)
     alt = G.L.HMAP[(tz + 4) & G.L.MASK][tx & G.L.MASK] + rnd.randrange(10, 120)
-    return {"x": camx << 8 & G.POS_MASK, "z": camz << 8 & G.POS_MASK, "alt": alt * 256, "mode": G.F.FLYING}
+    out = {}
+    if rnd.random() < 0.7:                      # right at one: the craft's tile near the saucer's
+        near = [(c, t, h, k) for k in range(G.L.TILESZ) for c, t, h in G.saucer_tiles(tx, tz, k)]
+        c, t, h, k = rnd.choice(near)
+        ground = G.L.HMAP[(tz + k) & G.L.MASK][t]
+        camx = (t - rnd.randrange(-1, 2)) * 256 + rnd.randrange(256)
+        camz = (tz + k - 4 + rnd.randrange(-1, 2)) * 256 + rnd.randrange(256)
+        alt = ground + G.SAUCER_HOVER[h >> 6 & 1] + rnd.randrange(-30, 31)
+        if rnd.random() < 0.6:                  # a shot in it, or beside it, and the saucer hit before
+            sx = (t + rnd.randrange(-1, 2)) * 256 + rnd.randrange(256)
+            sz = (tz + k + rnd.randrange(-1, 2)) * 256 + rnd.randrange(256)
+            sa = (ground + G.SAUCER_HOVER[h >> 6 & 1] + rnd.randrange(-35, 36)) * 256 + rnd.randrange(256)
+            shots = list(G.NO_SHOTS)
+            shots[rnd.randrange(G.SHOTS)] = (sx, sz, sa, rnd.randrange(-3, 4), rnd.randrange(-3, 4), 0, 20)
+            out["shots"] = tuple(shots)
+            sd = [(rnd.randrange(64), rnd.randrange(64)) for _ in range(8)]
+            bx, bz = t >> 3 & 63, (tz + k) >> 3 & 63
+            sd[(bx ^ bz) & 7] = (bx | rnd.randrange(3) << 6, bz)      # (no hits, one or two)
+            out["sd"] = tuple(sd)
+    out.update({"x": camx << 8 & G.POS_MASK, "z": camz << 8 & G.POS_MASK, "alt": alt * 256, "mode": G.F.FLYING})
+    return out
 
 
 def pose(rnd, n):
@@ -287,7 +319,7 @@ def pose(rnd, n):
     state["pad"] = rnd.randrange(len(G.PADS))
     if n % 5 == 3:                              # beside and into an object
         state.update(near_object(rnd))
-    if n % 5 == 2:                              # saucers in sight
+    if n % 5 in (2, 4):                         # saucers in sight, often right at one
         state.update(near_saucer(rnd))
     if n % 5 == 1:                              # about an island: land, coast and sea
         cx, cz, r = rnd.choice(G.WD.ISLANDS)[:3]
@@ -354,6 +386,59 @@ def check_windows(machine, what):
             pad = 0x80 * G.WD.is_pad(x & G.L.MASK, z & G.L.MASK)
             assert (ram(0xD000 + at), ram(0xD100 + at)) == (G.WD.HEIGHTS[z & G.L.MASK][x & G.L.MASK], pad), \
                 "%s: height window wrong at tile (%d, %d)" % (what, x, z)
+
+def solid_saucers(count):
+    """The craft flies into saucers (all sizes) and out of their boxes: a crash exactly where the
+    reference says, and not elsewhere."""
+    machine = build()
+    labels = machine.labels
+    rnd = random.Random(11)
+    crashes = misses = n = 0
+    while crashes < count or misses < count:
+        n += 1
+        state = pose(rnd, 0)
+        state.update(near_saucer(rnd), vx=0, vy=0, vz=0, mode=G.F.FLYING, timer=0)
+        floor = G.saucer_floor(state)
+        if floor is None and misses >= count or floor is not None and crashes >= count:
+            continue
+        if floor is not None and G.advance(state, 0)["mode"] != G.F.CRASHED:
+            continue
+        want = G.advance(state, 0)
+        machine.mem[labels["joyinj"]] = 0xFF
+        put(machine, state)
+        machine.mem[labels["m_dirty"]] = 1
+        machine.run_to(labels["frame_done"])
+        check_state(machine, want, "solid %d %s" % (n, state))
+        compare(buffer(machine), expected(want), "solid %d %s" % (n, want))
+        crashes, misses = crashes + (floor is not None), misses + (floor is None)
+    print("saucers are solid: %d crashes into them and %d flights past them, exact" % (crashes, misses))
+
+
+def shoot_saucers(count):
+    """Shots hit saucers: the table, the shot gone, the saucer that has had three hits no longer in the picture."""
+    machine = build()
+    labels = machine.labels
+    rnd = random.Random(13)
+    hits = kills = n = 0
+    while hits < count or kills < count:
+        n += 1
+        state = pose(rnd, 0)
+        state.update(near_saucer(rnd), vx=0, vy=0, vz=0, timer=0)
+        want = G.advance(state, 0)
+        if want["sd"] == state["sd"]:
+            continue
+        killed = any(a >= 0xC0 and b != 0xC0 for (a, b), (c, d) in zip(want["sd"], state["sd"]) if (a, b) != (c, d))
+        if killed and kills >= count or not killed and hits >= count:
+            continue
+        machine.mem[labels["joyinj"]] = 0xFF
+        put(machine, state)
+        machine.mem[labels["m_dirty"]] = 1
+        machine.run_to(labels["frame_done"])
+        check_state(machine, want, "shoot %d %s" % (n, state))
+        compare(buffer(machine), expected(want), "shoot %d %s" % (n, want))
+        hits, kills = hits + (not killed), kills + killed
+    print("saucers are shot at: %d hits and %d brought down, exact" % (hits, kills))
+
 
 def poses(count):
     machine = build()
@@ -651,6 +736,8 @@ def main():
     quick = "--quick" in sys.argv
     buttons()
     poses(12 if quick else 300)
+    solid_saucers(6 if quick else 40)
+    shoot_saucers(4 if quick else 30)
     events = [flight(40 if quick else 160, 1, "land"), flight(40 if quick else 200, 1, "crash"),
               flight(24 if quick else 200, 1)]
     if not quick:

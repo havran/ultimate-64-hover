@@ -135,10 +135,17 @@ def over_pad(s):
     return L.TMAP[tz][tx] >> 4 == L.PAD
 
 
+EXTRA_FLOOR = None             # a program's own solid things: s -> a floor in units over the craft, or None
+
+
 def _contact(s):
     floor = (floor_height(s) + GEAR) * 256
+    if EXTRA_FLOOR and s["mode"] != CRASHED:
+        extra = EXTRA_FLOOR(s)
+        if extra:
+            floor = extra * 256
     if s["mode"] == CRASHED:
-        s["alt"] = floor
+        s["alt"] = max(s["alt"], floor)             # (a craft that crashed in the air stays there)
     elif s["alt"] <= floor:
         if s["mode"] == FLYING:
             soft = (-s["vy"] <= LAND_VY and abs(s["vx"]) <= LAND_VH and abs(s["vz"]) <= LAND_VH

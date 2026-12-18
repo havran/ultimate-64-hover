@@ -99,7 +99,8 @@ step    inc spin                ; the saucers turn
         bne +
         jsr game_again          ; try again from the pad, or a new game
         jmp ftail
-+       lda c_yaw               ; tumble
++       jsr crash_burst         ; the first ticks of a crash: an explosion
+        lda c_yaw               ; tumble
         clc
         adc #16
         sta c_yaw
@@ -300,7 +301,8 @@ fly_contact
         cmp #CRASHED
         bne +
         jmp fsit
-+       lda f_alt + 1           ; touching: alt <= floor * 256
++       jsr saucer_hit          ; a saucer around the craft lifts the floor over it
+        lda f_alt + 1           ; touching: alt <= floor * 256
         cmp f_floor
         bcc ftouch
         bne fabove
@@ -348,11 +350,18 @@ fcrash  dec m_lives
         sta f_mode
         lda #F_CRASH
         sta f_timer
-fsit    lda f_floor             ; on the ground, at rest
+fsit    lda f_mode              ; on the ground, at rest (a crash in the air stays there)
+        cmp #CRASHED
+        bne +
+        lda f_alt + 1
+        cmp f_floor
+        bcs fsvel
++       lda f_floor
         sta f_alt + 1
-        ldx #5
         lda #0
         sta f_alt
+fsvel   ldx #5
+        lda #0
 -       sta f_vel,x
         dex
         bpl -

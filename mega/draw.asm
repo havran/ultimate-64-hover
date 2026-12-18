@@ -323,11 +323,17 @@ tnext   jsr obj_tile            ; what stands on it
         jsr shots_row
         lda krow
         cmp c_srow
-        bne +
+        bne dcrow
         jsr draw_shadow
         jsr plume_draw          ; behind the craft
-        jsr draw_craft
-+       dec krow
+        lda f_mode              ; (a crashed one is the explosion's cloud, from the tick after the crash)
+        cmp #CRASHED
+        bne +
+        lda f_timer
+        cmp #F_CRASH
+        bne dcrow
++       jsr draw_craft
+dcrow   dec krow
         bmi +
         jmp trowl
 +       rts

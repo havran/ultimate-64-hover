@@ -33,8 +33,9 @@ def next_rng(r):
     return (r >> 1) ^ (0xB8 if r & 1 else 0)
 
 
-def step(plume, rng, emit, vyb, exv):
-    """(particles, rng) after one frame: move and age, then emit into free places."""
+def step(plume, rng, emit, vyb, exv, burst=False):
+    """(particles, rng) after one frame: move and age, then emit into free places. burst: an
+    explosion, the particles fly off every way (-3 .. 4 half pixels a frame)."""
     out = []
     for x, y, vx, vy, age in plume:
         if age:
@@ -54,7 +55,8 @@ def step(plume, rng, emit, vyb, exv):
             break
         if not out[i][4]:
             rng = next_rng(rng)
-            out[i] = (EX2, EY2, exv + JX[rng & 3], vyb + (rng >> 2 & 1), 1)
+            vx, vy = (exv + JX[rng & 3], vyb + (rng >> 2 & 1)) if not burst else ((rng & 7) - 3, (rng >> 3 & 7) - 3)
+            out[i] = (EX2, EY2, vx, vy, 1)
             emit -= 1
     return tuple(out), rng
 

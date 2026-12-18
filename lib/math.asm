@@ -65,6 +65,10 @@ shift7  lda acc
         rol a
         rts
 
+        .weak
+DOT3    = 1                     ; a program that does not call dot3 sets this to 0 and saves its bytes
+        .endweak
+        .if DOT3
 ; (mat[x], mat[x+dstep], mat[x+2*dstep]) . vec >> 7 -> A
 dot3    lda mat,x
         ldy vec
@@ -87,4 +91,5 @@ dot3    lda mat,x
         jsr smul
         jsr acc_add
         jmp shift7
+        .endif
 

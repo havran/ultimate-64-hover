@@ -101,6 +101,8 @@ sc_block
         lda HWIN,x
         beq sc_next
         sta sc_ground
+        jsr sc_dead             ; shot down
+        bcs sc_next
         jsr sc_draw
 sc_next
         inc sc_bx
@@ -125,7 +127,11 @@ sc_x32  sta sc_t
 
 ; the saucer on column sc_c of this row, sc_h its hash, sc_ground its tile's height
 sc_draw
-        jsr sc_alt_phase
+        lda sc_hit              ; looking for a crash, not drawing: saucer_hit.asm
+        beq +
+        jmp sc_test
++       jsr sc_alt_phase
+        jsr sc_size
         lda sc_c                ; x of its middle: 32 c - (176 + fx)
         jsr sc_x32
         sta sc_rx
@@ -168,7 +174,8 @@ sc_vert ldx sc_s
         bne +
         lda sc_ground           ; the shadow lies on the ground
         jmp ++
-+       clc
++       jsr sc_scale            ; the apexes, m times as far from the rim
+        clc
         adc sc_alt              ; (a negative offset wraps right)
 +       sta sc_hv
         lda sv_ang,x
@@ -184,6 +191,7 @@ sc_vert ldx sc_s
         ror a
         cmp #$80
         ror a
+        jsr sc_scale            ; the rim, m times as wide
         sta sc_dz
         tya
         clc
@@ -196,6 +204,7 @@ sc_vert ldx sc_s
         ror a
         cmp #$80
         ror a
+        jsr sc_scale
         sta sc_dx
 sc_pr   jsr sc_proj
         inc sc_s
@@ -207,7 +216,9 @@ sc_pr   jsr sc_proj
         sta ofog + 1
         lda fogget + 2
         sta ofog + 2
-        lda #0
+        lda sc_m                ; a big one has half the differences: they would not fit a byte
+        cmp #2
+        ror a
         sta ohalf
         jsr sc_shadow
         lda #0
@@ -256,17 +267,42 @@ sc_alt_phase
         .send sc_hole_b
 
         .section sc_hole_c
+; sc_m: 1, 2 or 3 by the top bits of the noise of the hash (half, a quarter, a quarter)
+sc_size ldy sc_h
+        lda noisetab,y
+        asl a
+        rol a
+        rol a
+        and #3
+        bne +
+        lda #1
++       sta sc_m
+        rts
+
+; A (signed) times sc_m
+sc_scale
+        sta sc_u
+        stx sc_v                ; (X is the vertex)
+        ldx sc_m
+        dex
+        beq +
+-       clc
+        adc sc_u
+        dex
+        bne -
++       ldx sc_v
+        rts
+
 sc_shadow
         lda sc_col + 16         ; the shadow
         jsr ocolour
-        lda #OSLOT + 13
-        sta face_index
-        lda #OSLOT + 12
-        sta face_index + 1
-        lda #OSLOT + 11
-        sta face_index + 2
+        ldx #3                  ; the points 13, 12, 11, 10
         lda #OSLOT + 10
-        sta face_index + 3
+-       sta face_index,x
+        clc
+        adc #1
+        dex
+        bpl -
         jsr tri_face
         rts
         .send sc_hole_c
@@ -365,7 +401,7 @@ sc_neg  sec
 
 ; variables: in page 2 after world.asm's STAGE ($02a0 .. $02bf), which needs no image
 SCV     = $02c0
-        .cerror SCV + 29 > $0300, "the saucers' variables do not fit"
+        .cerror SCV + 51 > $0300, "the saucers' variables do not fit"
 spin    = SCV                   ; ticks of the world, wrapping: the saucers' turn
 sc_oz   = SCV + 1               ; words
 sc_x0   = SCV + 3
@@ -390,3 +426,11 @@ sc_r    = SCV + 25
 sc_sign = SCV + 26
 sc_hi   = SCV + 27
 sc_f    = SCV + 28
+sc_m    = SCV + 29
+sc_u    = SCV + 30
+sc_v    = SCV + 31
+sc_hit  = SCV + 32
+sc_w    = SCV + 33
+sc_sx   = SCV + 34
+sd_a    = SCV + 35              ; the saucers hit: bx | hits << 6 ...
+sd_b    = SCV + 43              ; ... and bz, by (bx ^ bz) & 7

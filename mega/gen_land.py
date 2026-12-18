@@ -60,7 +60,8 @@ def main():
                         ("SHOT_HALFW", G.SHOT_HALFW),
                         ("SH_WHITE", list(G.RAMPS).index(G.SHOT_COLOUR[0]) * 16 + G.SHOT_COLOUR[1]),
                         ("SH_BARREL", list(G.RAMPS).index(G.BARREL_COLOUR[0]) * 16 + G.BARREL_COLOUR[1]),
-                        ("SC_HOVER0", G.SAUCER_HOVER[0]), ("SC_HOVER1", G.SAUCER_HOVER[1])):
+                        ("SC_HOVER0", G.SAUCER_HOVER[0]), ("SC_HOVER1", G.SAUCER_HOVER[1]),
+                        ("SC_REACH", G.SAUCER_REACH), ("EXPLODE_EMIT", G.EXPLODE_EMIT)):
         out.append("%s = %d" % (name, value))
     assert L.T == 32 and L.FOGROWS == 2 and L.MAPN == 512 and G.WD.C == 128 and G.CY >= 0
     assert G.RADAR_X == 0 and G.RADAR_W % 4 == 0                       # world.asm

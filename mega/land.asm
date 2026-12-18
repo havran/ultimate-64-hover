@@ -37,6 +37,7 @@ CRAFT_ONE = 1         ; craft_math.asm: a barrel's tip alone (shots.asm)
 ENGFILL = 0             ; engine.asm: its own filler is not used, tri.asm writes the spans
 INNER   = 1             ; engine.asm: do not clear what innl .. innr says will be drawn over
 BOOT    = 0
+DOT3    = 0             ; lib/math.asm: this program does not use its dot product
 SHOWFPS = 0
 JOY     = 1
 CRAFT   = 1
@@ -629,11 +630,14 @@ scrxhi  .fill NCRAFT + C_NVERT + 4, 0
         .include "sound_hud.asm"
         .include "land_obj.inc"         ; the objects' tables
         .include "shots.asm"            ; the shots: code and data
+        .include "saucer_hit.asm"       ; the saucers are solid
+prog_end
         .cerror * > (BUF + HUD_H) * 256, "the program runs into the landscape's rows"
 
 low_load                        ; these load into the picture: copied before it is cleared
         .logical $0400
         .include "land_low.inc"
+low_end
         .fill $0800 - *, 0
         .here
 high_load
@@ -651,6 +655,7 @@ tri_load
         .logical TRI
         .include "tri.asm"
         .include "draw.asm"
+        .dsection sc_tri
 scryhi                          ; (no image: it is written before it is read)
         .here
 TRIPAGES = (scryhi - TRI + 255) / 256
@@ -684,6 +689,7 @@ start_up
         sta lastvbl
         sta late
         sta spin
+        sta sc_hit
         jsr game_new
         lda #$ff
         sta joyinj

@@ -66,6 +66,12 @@ plfind  lda pl_age,x
         bcc +
         eor #$b8
 +       sta pl_rng
+        lda f_exv
+        cmp #$80
+        bne plnorm
+        jsr pl_burst            ; an explosion: every way
+        jmp plset
+plnorm  lda pl_rng
         and #3
         tay
         lda p_jx,y
@@ -79,7 +85,7 @@ plfind  lda pl_age,x
         clc
         adc f_vyb
         sta pl_vy,x
-        lda #PL_EX2
+plset   lda #PL_EX2
         sta pl_x,x
         lda #PL_EY2
         sta pl_y,x
