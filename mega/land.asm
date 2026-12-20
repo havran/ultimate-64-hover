@@ -632,7 +632,7 @@ scrylo  = $0300                 ; (kept out of the program: it is written before
 scrxlo  .fill NCRAFT + C_NVERT + 4, 0
 scrxhi  .fill NCRAFT + C_NVERT + 4, 0
 
-; RESTORE (the NMI): with RUN/STOP down, the start again; else nothing (the keyboard's column back to all high)
+; RESTORE (the NMI): with RUN/STOP down, the start again; else nothing (port A back as it was)
 nmi_stop
         pha
         lda $01
@@ -643,7 +643,7 @@ nmi_stop
         sta $dc00
         lda $dc01
         bpl restart             ; (bit 7 low: down)
-        lda #$ff
+        lda #$bf                ; (as buttons2 leaves it)
         sta $dc00
         pla
         sta $01
@@ -709,19 +709,26 @@ region1_end
         .include "saucer_hit.asm"       ; the saucers are solid
 
 ; the rest of buttons (guns.asm): the joystick joins the keys; the bits of joyval: 0 up, 1 down, 2 left,
-; 3 right, 4 the engine (the button or "="), 5 the guns (RETURN), 6 SPACE (nothing but the demo uses it)
+; 3 right, 4 the engine (the button or "="), 5 the guns (a second button or RETURN), 6 SPACE (nothing but
+; the demo uses it). A second button pulls the SID's POT X or POT Y of port 2 to +5 V: it reads about 0,
+; else 255. The SID measures every 512 cycles of 1 MHz, so the value is from before this call: port A rests
+; at $bf (bit 7 connects the POTs of port 2, bit 6, low, would port 1's: a mouse there must not shoot).
 buttons2
-        lda #$ff                ; port A all high: the joystick pulls lines low
+        lda #$bf                ; the lines of the joystick high: it pulls them low
         sta $dc00
-        lda $dc00
-        ora #$e0                ; bit 5 is the key's
+        lda $d419
+        and $d41a               ; bit 7 low: a second button
+        lsr a
+        lsr a
+        ora #$df                ; as bit 5
+        and $dc00               ; (its bit 5 is high)
+        ora #$c0
         and c_tmp
         and joyinj
         eor #$ff
         and #$7f
         sta joyval
         jmp demo_in             ; (lowcode.asm) the demo's tape may give it instead
-keyrow  .byte $02, $20, $04, $04, $20, $02, $10
 prog_end
         .cerror * > (BUF + HUD_H) * 256, "the program runs into the landscape's rows"
 

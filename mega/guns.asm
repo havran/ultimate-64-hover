@@ -1,7 +1,7 @@
 ; The guns, the part that stays with the code: the buttons and the barrels on the craft's model
 ; (spec: barrel() in mega/ref_land.py). The shots themselves are in shots.asm.
 ;
-;   buttons   joyval: the joystick turns and tilts, its button is the engine, the E key fires the guns
+;   buttons   joyval: the joystick turns and tilts, its button is the engine, a second one fires the guns
 ;   barrels   into the rows' lists ($01 = $34); A = 0 the ones behind the craft, $80 before it
 
 QSLOT   = NCRAFT + C_NVERT              ; four screen points behind the craft's: a barrel's corners
@@ -21,6 +21,7 @@ buttons ldx #6
         bpl -
         jmp buttons2                    ; (land.asm, the rest: the joystick, in the picture's top rows)
 kcol    .byte $fd, $fd, $fd, $fb, $bf, $fe, $7f
+keyrow  .byte $02, $20, $04, $04, $20, $02, $10
 
 ; ------------------------------------------------------------ the barrels
 ; a line two pixels thick from a barrel's base to its tip (screen points of the craft's model),

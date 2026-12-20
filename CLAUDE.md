@@ -52,7 +52,7 @@ The game lives in `mega/`; the root folder holds earlier stages (cube, ships, sp
   tile window in view is made while flying (bilinear + noise, flat pads). Trees, houses, towers,
   rocks and saucers come from a hash of each 4 x 4 block, not from stored data. Nine 3 x 3 pads.
 - **Craft**: polygon model in the same picture, exhaust particles, physics at 50 steps/s. Joystick
-  turns/tilts (or W A S D), fire or `=` = engine, RETURN = guns. Saucers: 3 sizes, 3 hits, points small 300 / medium
+  turns/tilts (or W A S D), fire or `=` = engine, a second button (POT X or POT Y of port 2 below 128) or RETURN = guns; port A rests at `$bf` so that the SID reads port 2's POTs. Saucers: 3 sizes, 3 hits, points small 300 / medium
   200 / big 100. Score 16-bit, 5 digits. The HUD redraws only when `m_dirty` is set.
 - **Demo**: F1 on the start screen, or 10 s without a key there. A tape of (stick bits, tick count) pairs (`mega/demo.tape`,
   made by `mega/demo_pilot.py` on the reference) is copied to REU bank 2 at start; `demo_in`
@@ -81,7 +81,7 @@ The game lives in `mega/`; the root folder holds earlier stages (cube, ships, sp
 | `$FD00-$FF5F` | per-row extents (oldmin, oldmax, innl, innr); `$FF60-$FFF9` rectangles |
 | REU | bank 0 coarse heights, bank 1 radar rows, bank 2 demo tape (offset 0) and the program's image (`$2000`) |
 
-Memory is tight: region 1 has 13 B free (`region1_end` to the character set), region 2 ~3 B, the
+Memory is tight: region 1 has 6 B free (`region1_end` to the character set), region 2 none, the
 drawing under the I/O ~8 B, engine.asm's holes a few (check
 `.cerror` messages and `mega/land.lbl`). The stack page and page 3 hold code copied by `start_up`.
 Copy loops for blocks over 128 bytes must count up (`bpl` fails past 128).
@@ -141,6 +141,7 @@ land.asm           the game; includes engine, world, flight, tri, draw, guns, sh
                    saucer_hit, plume, mission, sound, start, lowcode
 test_land.py       py65 tests against the reference; test_start.py the start screen
 demo_pilot.py      autopilot that makes demo.tape
+joytest.asm        standalone test of both joystick ports (arrows, three buttons, POT values)
 run.py, upload.py  the real Ultimate (REST, FTP); capture.py (video stream, not working on 3.15a)
 gen_ide.py, ide_import.py   X64 IDE character project
 ```

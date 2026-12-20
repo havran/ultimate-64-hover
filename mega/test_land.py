@@ -73,6 +73,8 @@ class Banked(list):
         self.moved = 0                      # bytes the DMA has carried
         self.stick = 0xFF                   # joystick 2: a 0 bit pulls its line of port A low
         self.keys = set()                   # keys down: (column, row) of the matrix
+        self.pots = {1: (255, 255), 2: (255, 255)}      # POT X, POT Y of the two ports
+        self.rest = 0xFF                    # port A while the SID measured them
         list.__setitem__(self, 1, 0x37)
 
     def _io(self, a):
@@ -87,6 +89,8 @@ class Banked(list):
         if a == 0xDC01:                     # the rows of the keys down in the columns pulled low
             low = ~(self.io[0xC00] & self.stick)
             return 0xFF & ~sum(1 << row for row in {r for c, r in self.keys if low >> c & 1})
+        if a in (0xD419, 0xD41A):           # the ports connected by bit 6 (1) and bit 7 (2); none: open
+            return min([self.pots[p][a - 0xD419] for p in (1, 2) if self.rest >> 5 + p & 1] or [255])
         return self.io[a - 0xD000]
 
     def __setitem__(self, a, v):
@@ -497,8 +501,9 @@ def buttons():
     mem[labels["joyinj"]] = 0xFF
     list.__setitem__(mem, 1, 0x35)
 
-    def joyval(stick=0xFF, keys=()):
+    def joyval(stick=0xFF, keys=(), pots=(255, 255)):
         mem.stick, mem.keys = stick, set(keys)
+        mem.pots[2], mem.rest = pots, mem.io[0xC00]     # (measured before the call: as the last one left port A)
         back = 0x0200                               # a return address nothing else runs at
         for byte in ((back - 1) >> 8, (back - 1) & 0xFF):
             mem[0x100 + mpu.sp] = byte
@@ -513,16 +518,22 @@ def buttons():
     keys = ((1, 1), (1, 5), (1, 2), (2, 2), (6, 5), (0, 1), (7, 4))
     # (The stick's lines are the keyboard's columns: pushed together with a key they make phantom keys, as
     # on the real machine. So the stick and the keys are checked each alone.)
+    joyval()
+    mem.pots[1] = (64, 3)                       # a mouse or paddles in port 1 change nothing
     for way in range(16):                       # every state of the stick's four lines, with the button or without
         for button in (0, 1):
-            got = joyval(0xFF & ~way & ~(button << 4))
-            assert got == way | button << 4, "stick %02x button %d: joyval %02x" % (way, button, got)
+            for pots in ((255, 255), (3, 255), (255, 3), (0, 0), (127, 255), (255, 127), (128, 128)):
+                got = joyval(0xFF & ~way & ~(button << 4), pots=pots)
+                second = min(pots) < 128                # on POT X or POT Y: the guns
+                assert got == way | button << 4 | second << 5, \
+                    "stick %02x button %d pots %s: joyval %02x" % (way, button, pots, got)
     for down in range(128):                     # every set of the seven keys
         got = joyval(0xFF, [k for i, k in enumerate(keys) if down >> i & 1])
         assert got == down, "keys %02x: joyval %02x" % (down, got)
+        assert joyval(0xFF, [k for i, k in enumerate(keys) if down >> i & 1], (255, 3)) == down | 32
     for other in ((1, 6), (0, 0), (7, 0), (2, 1), (7, 7), (0, 4)):    # E, DEL, 1, R, RUN/STOP, F1: nothing
         assert joyval(keys=[other]) == 0, "the key %s does something" % (other,)
-    print("controls: the stick and W A S D (move), = or the button (engine), RETURN (guns), SPACE (bit 6)")
+    print("controls: the stick and W A S D (move), = or the button (engine), RETURN or a second button (guns), SPACE (bit 6)")
 
 
 def script(kind, n, state, rnd, held):

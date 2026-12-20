@@ -39,7 +39,7 @@ Tested on one Ultimate 64-II only (firmware 3.15a, 64 MHz, PAL and NTSC).
 | joystick in port 2, directions, or keys **W A S D** | turns the craft that way and tilts it; a tilted craft drifts |
 | joystick **fire** or the **=** key | the engine: up, and it burns fuel |
 | **RUN/STOP** + **RESTORE** | back to the start screen, at any time |
-| **RETURN** | shoots the two guns on the wings |
+| a **second fire button** (wired to POT X or POT Y, C64GS style) or **RETURN** | shoots the two guns on the wings |
 
 The stick and the keys work together, so the whole game can be played on the keyboard. (On the real
 machine a pushed stick also selects keyboard columns, so a stick and a key held at the same moment can
