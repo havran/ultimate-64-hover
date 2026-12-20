@@ -64,6 +64,9 @@ show a phantom key; use one or the other at a time.)
   second row from the bottom.
 - A new pad scores 100, plus the fuel left, plus a bonus for being quick. You have three lives.
   The score has five digits (it wraps at 65536).
+- All nine pads visited: a surprise at the end of the game. **SPACE** or **fire** leaves it.
+- After a game won or lost the high scores come up: enter three letters with the stick (up, down, fire) or
+  the keys. **F3** on the start screen shows them. They are kept in the REU until the machine is switched off.
 - **Demo**: press **F1** on the start screen (or touch no key for 10 seconds) and the craft flies itself: it shoots the saucers on its
   way and lands on two pads (about a minute), then the start screen comes back, which starts the demo
   again after 10 seconds. The joystick's **button**, the **=** key or **SPACE** ends it sooner (moving the stick does not). The flight is a tape of stick positions in the REU
@@ -122,6 +125,9 @@ and the assembler version has to match it pixel for pixel.
 | `flight.asm`, `plume.asm` | physics, exhaust | `ref_land.py` |
 | `mission.asm` | pads, score, the text rows | `mission.py` |
 | `lowcode.asm` | code in the stack's page and in page 3: the saucer's points, the demo's tape player | `test_land.py` |
+| `hiscore.asm` | the high scores | `test_over.py` |
+| `victory.asm` | the surprise at the end of the game | `ref_victory.py`, `test_victory.py` |
+| `pack.py`, `unpack.asm` | the packer of the world's data | |
 | `demo_pilot.py` | the autopilot that records `demo.tape` | |
 | `start.asm` | the start screen: what the machine is; the display's waits for NTSC | `test_start.py` |
 | `sound.asm`, `sound_hud.asm` | sound | `sound.py` |

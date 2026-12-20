@@ -42,15 +42,27 @@ game_tick
         beq +
         dec m_win
         bne +
+.if TEST
         jsr game_new
         sec
         rts
+.else
+        lda #2                  ; the victory scene, the high scores, the start screen
+        jmp game_over           ; (land.asm)
+.fi
 +       clc
         rts
 
 game_again
         lda m_lives
+.if TEST
         beq game_new
+.else
+        bne +
+        lda #3                  ; the high scores, the start screen
+        jmp game_over
++
+.fi
         lda f_pad
         pha
         jsr fly_start           ; a full tank, standing still

@@ -147,7 +147,8 @@ NCRAFT  = NCORN + 4             ; screen points: the corners, the shadow's, the 
 
 IMAGE   = 1                     ; lib/init.asm: the loaded program to the REU (bank 2 from IMAGE_AT)
 IMAGE_AT = $2000                ; (the demo's tape lies below it)
-WARM    = DEMOV + 5             ; 1: started again from the REU, not loaded (outside the image)
+WARM    = DEMOV + 5             ; 1: started again from the REU, not loaded (outside the image); 2: to the
+                                ; victory scene first, 3: to the high scores first
         .cerror WARM >= $0300, "WARM does not fit page 2"
 
         .include "../lib/zp.asm"
@@ -650,8 +651,17 @@ nmi_stop
         pla
         rti
 
+; A game is over, A = 2: won, 3: lost. Its points stay in page 2, then as restart
+game_over
+        ldx m_score
+        stx FSCORE
+        ldx m_score + 1
+        stx FSCORE + 1
+        .byte $2c               ; bit: skip the next instruction
 ; back to the start screen: silence, the program as it was loaded from the REU, its start again
-restart sei
+restart lda #1
+        sta WARM                ; the start screen at once: the turbo is on already
+        sei
         ldx #$ff
         txs
         lda #$35
@@ -665,8 +675,6 @@ restart sei
 -       sta $d400,x
         dex
         bpl -
-        lda #1
-        sta WARM                ; the start screen at once: the turbo is on already
         ldx #8
 -       lda image_regs,x
         sta $df02,x
@@ -709,7 +717,6 @@ high_load
         .include "land_hi.inc"
         .cerror * != $fd00, "copy_data copies thirteen pages of tables"
         .here
-        .include "land_map.inc"
 
 ; The polygon filler and the terrain's drawing run in the RAM under the I/O: they are called only
 ; from the main loop's phase 1, with $01 = $34. Their image is in the picture's memory and is
@@ -726,6 +733,16 @@ TRIPAGES = (scryhi - TRI + 255) / 256
         .cerror scryhi + NCRAFT + C_NVERT + 4 > $e000, "the drawing does not fit under the I/O"
         .cerror TRI + TRIPAGES * 256 > $e000, "the copy of the drawing runs past the I/O"
 
+        .include "start.asm"
+        .include "hiscore.asm"
+
+; The world's heights are unpacked over everything up to here, once the tables are copied and the start
+; screen is gone. What start_up still needs then comes after them.
+world_data = $4c00
+        .cerror world_data < prog_end, "the world is unpacked over the program"
+        .cerror * > world_data + $4000, "the start screen runs past the world's place by ", * - world_data - $4000
+        .fill world_data + $4000 - *, 0
+
 ; ------------------------------------------------------------ start-up, run once before the picture
 ; from start (lib/init.asm): the program as it was loaded, nothing in it has changed yet, to bank 2 of the REU
 cold_start
@@ -739,7 +756,11 @@ cold_start
         lda #0
         sta WARM                ; the start screen takes its time: the turbo comes later
 start_warm                      ; (restart: the start again from that image)
-        #start_rest
+        lda WARM
+        cmp #2
+        bne +
+        jmp scene_go
++       #start_rest
 start_up
         lda #$2f                ; CPU port direction, as the KERNAL leaves it
         sta $00
@@ -748,15 +769,29 @@ start_up
         lda #>nmi_stop
         sta $fffb
 .if !TEST
-        jsr check_machine       ; the start screen (start.asm)
+        lda WARM
+        cmp #3
+        bne +
+        lda #1
+        jsr hiscore             ; a game is over
++       jsr check_machine       ; the start screen (start.asm)
         jsr set_timing
 .fi
         lda #$bf                ; port A at rest as buttons (guns.asm) leaves it: the start screen's keyboard
         sta $dc00               ; scan must not be what the first look at the second button sees
         jsr copy_data           ; before the picture is cleared: they load there
         jsr qtab_init
+        lda #<world_pack
+        sta up_src
+        lda #>world_pack
+        sta up_src + 1
+        lda #<world_data
+        sta up_dst
+        lda #>world_data
+        sta up_dst + 1
+        jsr unpack
         jsr reu_init
-        jsr low_init            ; the low code (lowcode.asm) and the demo's tape
+        jsr low_init            ; the low code (lowcode.asm) and the demo's tape (reu_init works in page 3)
         ldx #SCRBOT
 -       lda #255
         sta oldmin - 1,x
@@ -920,12 +955,57 @@ copy_rects
         sta $d011
         rts
 
-        .include "start.asm"
+; The game is won: the victory scene over the program, and in the stack's page what brings the game back.
+scene_go
+        ldx #size(back_code)
+-       lda back_load - 1,x
+        sta @w $00ff,x          ; (not the zero page, where it would wrap)
+        dex
+        bne -
+        lda #<scene_pack
+        sta up_src
+        lda #>scene_pack
+        sta up_src + 1
+        lda #<$0801
+        sta up_dst
+        lda #>$0801
+        sta up_dst + 1
+        jsr unpack
+        jmp $080d
+back_load
+        .logical $0100          ; (victory.asm jumps here)
+back_code .block
+        ldx #$ff
+        txs
+        lda #3                  ; the high scores next
+        sta WARM
+        ldx #8
+-       lda regs,x
+        sta $df02,x
+        dex
+        bpl -
+        lda #$91                ; REU -> C64, now
+        sta $df01
+        jmp start_warm
+regs    .word $0801, IMAGE_AT
+        .byte 2
+        .word image_end - $0801
+        .byte 0, 0
+        .bend
+        .here
+
+        .include "unpack.asm"
+world_pack
+        .binary "world.pack"
         .include "lowcode.asm"
 tape_load
         .include "land_demo.inc"        ; the demo's tape, stashed into the REU by start_up
 tape_end
+; the victory scene (victory.asm), a program of its own
+scene_pack
+        .binary "victory.pack"
 image_end
         .cerror * > $d000, "the program loads into the I/O"
         .cerror IMAGE_AT + image_end - $0801 > $10000, "the image does not fit bank 2"
-        .cerror tape_end - tape_load > IMAGE_AT, "the demo's tape runs into the image"
+        .cerror tape_end - tape_load > HS_REU, "the demo's tape runs into the high scores"
+        .cerror HS_REU + HS_BYTES + 1 > IMAGE_AT, "the high scores run into the image"

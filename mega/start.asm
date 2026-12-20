@@ -122,7 +122,12 @@ st_wait lda st_go
         sta st_idle
         jsr st_dkey             ; F1, if the machine is fit
         beq st_demo
+        lda $dc01               ; F3 is in the same column
+        and #$20
         bne +
+        lda #0
+        jsr hiscore             ; (hiscore.asm)
+        jmp st_again
 st_quiet
         inc st_idle
         lda st_idle
@@ -166,7 +171,7 @@ st_turbowait
 
 ; the screen, shown in text: VIC bank 0, screen $0400, the ROM's lower case characters
 st_show jsr st_draw
-        lda $dd02
+st_vic  lda $dd02
         ora #3
         sta $dd02
         lda $dd00
@@ -449,7 +454,23 @@ st_utest   bne +                   ; bne: a bit is set; beq: all are clear
         rts
 
 ; ------------------------------------------------------------ the screen
-st_draw    ldx #0
+st_draw jsr st_clear
+        ldx #31                 ; a stripe under the title
+-       lda #$40                ; the horizontal line character
+        sta ST_SCR + 2 * 40 + 4,x
+        txa
+        lsr a
+        lsr a
+        and #7
+        tay
+        lda st_stripe,y
+        sta ST_CRAM + 2 * 40 + 4,x
+        dex
+        bpl -
+        jmp st_drawn
+
+; the whole screen blank
+st_clear ldx #0
 -       lda #$20
         sta ST_SCR,x
         sta ST_SCR + 250,x
@@ -463,19 +484,9 @@ st_draw    ldx #0
         inx
         cpx #250
         bne -
+        rts
 
-        ldx #31                 ; a stripe under the title
--       lda #$40                ; the horizontal line character
-        sta ST_SCR + 2 * 40 + 4,x
-        txa
-        lsr a
-        lsr a
-        and #7
-        tay
-        lda st_stripe,y
-        sta ST_CRAM + 2 * 40 + 4,x
-        dex
-        bpl -
+st_drawn
         #st_print st_s_title
         #st_print st_s_help
         #st_print st_s_help2
@@ -699,7 +710,7 @@ st_s_fix_r1 #st_str ST_NEXT, ST_LABEL, ST_CYELLOW, "Menu, C64 and Cartridge Sett
 st_s_fix_r2 #st_str ST_NEXT, ST_LABEL, ST_CWHITE, " RAM Expansion Unit: Enabled"
 st_s_fix_r3 #st_str ST_NEXT, ST_LABEL, ST_CGREY, " (the world is kept there)"
 st_s_start  #st_str 24, 4, ST_CLGREEN, "SPACE or fire to play, F1: demo"
-st_s_start2 #st_str 22, 5, ST_CGREY, "(the demo starts after 10 s)"
+st_s_start2 #st_str 22, 5, ST_CGREY, "F3: scores (demo after 10 s)"
 st_s_retry  #st_str 24, 7, ST_CYELLOW, "Press SPACE to check again"
 
 st_go      .byte 0

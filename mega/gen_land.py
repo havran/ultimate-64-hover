@@ -1,5 +1,5 @@
 """Write the tables of mega/land.asm: land.inc (stay with the code), land_hi.inc (copied to $f000)
-and land_map.inc (the world, put into the REU at the start)."""
+world.pack (the world, put into the REU at the start) and victory.pack (the victory scene)."""
 import os
 import sys
 
@@ -8,6 +8,8 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 sys.path.insert(0, HERE)
 import ref_land as G  # noqa: E402
+import gen_victory  # noqa: E402
+import pack  # noqa: E402
 from gen_data import bytes_block  # noqa: E402
 
 L, SH, R, F = G.L, G.SH, G.R, G.F
@@ -229,9 +231,9 @@ def main():
                           bytes_block("negsqhi", [v >> 8 for v in negsq]),
                           bytes_block("recipz", L.RECIPZ),
                           bytes_block("patterns", patterns)])
-    write("land_map.inc", [bytes_block("world_data", [h | 0x80 * ((x, z) in cells)
-                                                      for z, row in enumerate(G.WD.COARSE)
-                                                      for x, h in enumerate(row)])])
+    pack.write(os.path.join(HERE, "world.pack"), bytes(h | 0x80 * ((x, z) in cells) for z, row in enumerate(G.WD.COARSE)
+                                                       for x, h in enumerate(row)))
+    gen_victory.scene()
 
 
 if __name__ == "__main__":

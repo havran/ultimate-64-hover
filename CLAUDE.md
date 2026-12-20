@@ -62,6 +62,15 @@ The game lives in `mega/`; the root folder holds earlier stages (cube, ships, sp
 - **Restart**: `init` copies the program as loaded ($0801 to `image_end`) to REU bank 2 at `$2000`.
   RUN/STOP + RESTORE (`nmi_stop`) or ending the demo calls `restart`: the image back by DMA, `WARM = 1`,
   the start screen shows its list at once.
+- **End of a game** (`game_over` in land.asm): by the same restart, `WARM = 2` after the ninth pad: the victory
+  scene, the high scores, the start screen; `WARM = 3` after the last craft: without the scene. The points
+  wait in page 2 (`FSCORE`, the bursts' variables). The TEST build starts a new game at once, as the reference does.
+- **Victory scene** (`victory.asm`, spec `ref_victory.py`): a program of its own, the craft (219 points, 101 faces) on
+  the whole screen, borders included: DEN = 0, the CPU writes `$d020`, 384 x 128 pixels two lines high, buffers at
+  `$1000` and `$7000`; 18.4 pictures/s (measured, real Ultimate, PAL). Packed in the PRG (`pack.py`, `unpack.asm`),
+  unpacked over the game at `$0801`; SPACE or fire jumps to `$0100`, where `scene_go` left the code that brings the game back.
+- **High scores** (`hiscore.asm`): 8 entries, three letters by the stick or the keys, F3 on the start screen. Only in
+  the REU (bank 2, `$1F00`, with a check sum): gone when the machine is switched off.
 - **Bursts** (saucer shot down: `ex_t/ex_bx/ex_bz`; crashed craft: by `f_timer`): 24 ticks, an
   implosion (8 ticks, points halved every two) then 16 sparks (`bline` from guns.asm, lines 2 px thick).
 - **Start screen** (`start.asm`): detects PAL/NTSC, Ultimate, turbo and REU, shows a checklist,
@@ -77,13 +86,13 @@ The game lives in `mega/`; the root folder holds earlier stages (cube, ships, sp
 | `$0400-$047F` | text screen (3 rows); `$0480-$07FF` tables (copied from `low_load`) |
 | `$0801-$3B98` | BASIC stub `SYS2061`, code and tables (region 1) |
 | `$3EA8-$3FFF` | HUD character set, 43 characters (VIC bank 0, `$D018 = $1E`); `HUD_CHARS` moves the start |
-| `$4000-$CFFF` | picture buffer, a page a row: 160 bytes of pixels (2 a byte), then span records. Rows 0-11 (`$4000-$4BFF`) are never shown: code region 2 (up to `prog_end`). At load time the rest holds one-time data that `start_up` copies away (tables, world data, drawing code, start screen, demo tape) before the first clear |
+| `$4000-$CFFF` | picture buffer, a page a row: 160 bytes of pixels (2 a byte), then span records. Rows 0-11 (`$4000-$4BFF`) are never shown: code region 2 (up to `prog_end`). At load time the rest holds one-time data that `start_up` copies away before the first clear: tables, drawing code, start screen and high scores up to `$8C00` (the world is unpacked over them to `$4C00-$8BFF`, then goes to the REU), behind it the start-up code, the packed world, low code, demo tape, the packed scene (to `$C3E1`) |
 | `$D000-$DFFF` | I/O; RAM under it (`$01 = $34` while drawing): `$D000` heights of the 16 x 16 tile window, `$D100` its pad flags, `$D200` exhaust, `$D278` drawing code |
 | `$E000` | slope table; `$F000-$FAFF` multiply and 1/z tables (last pages: span patterns) |
 | `$FD00-$FF5F` | per-row extents (oldmin, oldmax, innl, innr); `$FF60-$FFF9` rectangles |
-| REU | bank 0 coarse heights, bank 1 radar rows, bank 2 demo tape (offset 0) and the program's image (`$2000`) |
+| REU | bank 0 coarse heights, bank 1 radar rows, bank 2 demo tape (offset 0), high scores (`$1F00`) and the program's image (`$2000`) |
 
-Free memory: region 1 has 776 B (`region1_end` to the character set), region 2 33 B, the
+Free memory: the load image has about 5 KB below `$8C00` and 3 KB up to `$CFFF`, region 1 has 758 B (`region1_end` to the character set), region 2 33 B, the
 drawing under the I/O ~8 B, engine.asm's holes (sections `sc_hole_a` .. `d`) a few. The start-up
 code (`cold_start` on) lies in the picture's memory, not in region 1 (check
 `.cerror` messages and `mega/land.lbl`). The stack page and page 3 hold code copied by `start_up`.
@@ -98,6 +107,7 @@ Copy loops for blocks over 128 bytes must count up (`bpl` fails past 128).
    (`-l` labels, `-D TEST=1` the harness build). Check the exit code and `.cerror` messages.
 3. **py65 tests** compare the 6502 with the reference exactly (picture bytes, text pixels, game
    state, SID registers, cycles):
+   `python mega/test_over.py` (the end of a game) and `python mega/test_victory.py` (the scene; each under a minute),
    `python mega/test_land.py --quick` (~9 min), full run without `--quick` (long; run it from a
    copy of the tree, it reassembles sources while running), `--ntsc`, `python mega/test_start.py`.
    A feature is not done until these pass. py65 is in `tools/py65` (works from this tree).
@@ -143,6 +153,9 @@ gen_land.py        writes the .inc files (fonts, tables, demo tape) from the ref
 land.asm           the game; includes engine, world, flight, tri, draw, guns, shots, saucers,
                    saucer_hit, plume, mission, sound, start, lowcode
 test_land.py       py65 tests against the reference; test_start.py the start screen
+victory.asm        the victory scene, a program of its own; ref_victory.py its spec, gen_victory.py its tables,
+                   test_victory.py; pack.py and unpack.asm the packer (world.pack, victory.pack)
+hiscore.asm        the high scores; test_over.py the end of a game, won and lost
 demo_pilot.py      autopilot that makes demo.tape
 joytest.asm        standalone test of both joystick ports (arrows, three buttons, POT values)
 run.py, upload.py  the real Ultimate (REST, FTP); capture.py (video stream, not working on 3.15a)
