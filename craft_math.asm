@@ -70,20 +70,6 @@ dh      sbc negsqhi,y
         sta \1+1
         .endm
 
-; write the element \2 (signed byte) into the four table reads of term \1
-cpatch  .macro
-        lda \2
-        eor #$80                ; m + 128, at least 1 (no element is -128)
-        sec
-        sbc #1
-        sta \1.sl+1
-        sta \1.sh+1
-        lda \2
-        eor #$7f                ; 127 - m = 255 - (m + 128)
-        sta \1.dl+1
-        sta \1.dh+1
-        .endm
-
 ; low byte of (c_r0 >> 7) -> A
 cshift7 .macro
         lda c_r0
@@ -185,14 +171,30 @@ cpatches
 .else
 craft_rotate
 .fi
-        #cpatch cx0, m_x0
-        #cpatch cx1, m_x1
-        #cpatch cx2, m_x2
-        #cpatch cy1, m_y1
-        #cpatch cy2, m_y2
-        #cpatch cz0, m_z0
-        #cpatch cz1, m_z1
-        #cpatch cz2, m_z2
+; write the matrix elements (signed bytes) into the four table reads of their terms; X is kept
+        .cerror m_z2 - m_x0 != 7, "the matrix is not in the order of cterms"
+        ldy #7
+cploop  sty c_va
+        lda ctermlo,y
+        sta c_gptr
+        lda ctermhi,y
+        sta c_gptr + 1
+        lda m_x0,y
+        eor #$7f                ; 127 - m = 255 - (m + 128)
+        ldy #cx0.dl - cx0.sl + 1
+        sta (c_gptr),y
+        ldy #cx0.dh - cx0.sl + 1
+        sta (c_gptr),y
+        eor #$ff                ; m + 128
+        sec
+        sbc #1                  ; ... less 1, at least 0 (no element is -128)
+        ldy #1
+        sta (c_gptr),y
+        ldy #cx0.sh - cx0.sl + 1
+        sta (c_gptr),y
+        ldy c_va
+        dey
+        bpl cploop
 .if !CRAFT_ONE
         ldx #C_NALL - 1
 .fi
@@ -232,6 +234,10 @@ cstop   cpx #$ff
 .fi
         jmp crot
 +       rts
+
+cterms  = (cx0.sl, cx1.sl, cx2.sl, cy1.sl, cy2.sl, cz0.sl, cz1.sl, cz2.sl)
+ctermlo .byte <cterms
+ctermhi .byte >cterms
 
 ; (A, Y, X) . c_dot -> A = low byte of the sum >> 7
 cdot    sta c_va

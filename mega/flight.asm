@@ -232,6 +232,7 @@ ftail   jsr cam_cells
         sta $01
         rts
 
+        .section sc_hole_c      ; (in a hole of engine.asm)
 ; fuel -= A, not below 0
 fuel_sub
         sta c_tmp
@@ -247,6 +248,7 @@ fuel_sub
         sta f_fuel
         sta f_fuel + 1
 +       rts
+        .send sc_hole_c
 
 ; matrix element A -> floor(-A * F_SIDE / 64) as a signed byte
 fside   eor #$ff

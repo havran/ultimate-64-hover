@@ -152,7 +152,6 @@ WARM    = DEMOV + 5             ; 1: started again from the REU, not loaded (out
 
         .include "../lib/zp.asm"
         .include "../lib/init.asm"
-        jmp start_up            ; the start-up code lies behind the data, in the picture
 booted  jsr clear_all           ; from here on the picture's memory is the picture
 .if !TEST
         cli
@@ -643,7 +642,7 @@ nmi_stop
         sta $dc00
         lda $dc01
         bpl restart             ; (bit 7 low: down)
-        lda #$bf                ; (as buttons2 leaves it)
+        lda #$bf                ; (as buttons leaves it)
         sta $dc00
         pla
         sta $01
@@ -676,19 +675,6 @@ restart sei
         sta $df01
         jmp start_warm
 
-; the program as it was loaded (nothing in it has changed yet) to bank 2 of the REU; a start from the load
-image_stash
-        ldx #8
--       lda image_regs,x
-        sta $df02,x
-        dex
-        bpl -
-        lda #$90                ; C64 -> REU, now
-        sta $df01
-        lda #0
-        sta WARM                ; the start screen takes its time: the turbo comes later
-        rts
-
 ; the REU's registers $df02 .. $df0a for the image: from $0801, bank 2 at IMAGE_AT, the whole program
 image_regs
         .word $0801, IMAGE_AT
@@ -708,27 +694,6 @@ region1_end
         .include "shots.asm"            ; the shots: code and data
         .include "saucer_hit.asm"       ; the saucers are solid
 
-; the rest of buttons (guns.asm): the joystick joins the keys; the bits of joyval: 0 up, 1 down, 2 left,
-; 3 right, 4 the engine (the button or "="), 5 the guns (a second button or RETURN), 6 SPACE (nothing but
-; the demo uses it). A second button pulls the SID's POT X or POT Y of port 2 to +5 V: it reads about 0,
-; else 255. The SID measures every 512 cycles of 1 MHz, so the value is from before this call: port A rests
-; at $bf (bit 7 connects the POTs of port 2, bit 6, low, would port 1's: a mouse there must not shoot).
-buttons2
-        lda #$bf                ; the lines of the joystick high: it pulls them low
-        sta $dc00
-        lda $d419
-        and $d41a               ; bit 7 low: a second button
-        lsr a
-        lsr a
-        ora #$df                ; as bit 5
-        and $dc00               ; (its bit 5 is high)
-        ora #$c0
-        and c_tmp
-        and joyinj
-        eor #$ff
-        and #$7f
-        sta joyval
-        jmp demo_in             ; (lowcode.asm) the demo's tape may give it instead
 prog_end
         .cerror * > (BUF + HUD_H) * 256, "the program runs into the landscape's rows"
 
@@ -761,6 +726,19 @@ TRIPAGES = (scryhi - TRI + 255) / 256
         .cerror TRI + TRIPAGES * 256 > $e000, "the copy of the drawing runs past the I/O"
 
 ; ------------------------------------------------------------ start-up, run once before the picture
+; from start (lib/init.asm): the program as it was loaded, nothing in it has changed yet, to bank 2 of the REU
+cold_start
+        ldx #8
+-       lda image_regs,x
+        sta $df02,x
+        dex
+        bpl -
+        lda #$90                ; C64 -> REU, now
+        sta $df01
+        lda #0
+        sta WARM                ; the start screen takes its time: the turbo comes later
+start_warm                      ; (restart: the start again from that image)
+        #start_rest
 start_up
         lda #$2f                ; CPU port direction, as the KERNAL leaves it
         sta $00

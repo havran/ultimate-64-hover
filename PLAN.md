@@ -29,13 +29,13 @@ reference, then ue2emu and the real Ultimate.
 | 20 | Back to the start screen: Run/Stop + Restore (any time) and ending the demo (button, `=`, SPACE) restart the program from the copy of its image that `init` puts in REU bank 2 (offset `$2000`) before anything changes; the start screen then shows its list at once. The NMI handler and `restart` are about 60 bytes of region 1 | py65 (quick, PAL: RESTORE alone does nothing, with RUN/STOP it restarts; the demo's end restarts; the image equals the PRG), `test_start.py`; the real Ultimate: the build runs (user), Restore not reported separately |
 | 18 | Bigger explosion: a saucer shot down and a crashed craft implode (pulled to their middle, halved every two ticks; the saucer white with no shadow), then sixteen sparks fly out (lines two pixels thick, white, yellow, orange, red; a saucer's times its size, across the view at its depth; 24 ticks in all). Room: `sd_idx` moved out from under the I/O, spark helpers in `engine.asm`'s hole d; region 1 has 13 bytes left | py65 (poses with every age of a burst, saucers shot and solid; quick), the reference over the whole map (every spark within the 6502's bytes); the real Ultimate: looks right (user) |
 | 21 | A second fire button shoots the guns: POT X or POT Y of port 2 below 128 (`$d419`, `$d41a`), RETURN as before. `mega/joytest.asm` shows both ports live | py65 (quick, PAL and NTSC: every stick state, both buttons, every key combination); the real Ultimate: the second button shoots (user, a stick wired to POT Y) |
+| 22 | Free memory: the row setup between two picture lines as two loops (680 bytes unrolled, now about 130; 215 cycles longer, taken from the wait at the line's end), the start-up code out of the resident region, the rotation's table patches as a loop, two routines into the alignment holes. Region 1: 784 bytes free (was 6), region 2: 33 (was 0) | py65 (quick, PAL and NTSC; every row of the picture starts on its cycle); the real Ultimate: picture and second button OK (user), Restore not reported |
 
 Test releases: v0.1.0 to v0.1.8 on GitHub.
 
 ## Next (asked for)
 
-Nothing asked for at the moment. Memory is nearly full again (region 1: 6 bytes, region 2: none): a new feature
-needs room found first (see step 19).
+Nothing asked for at the moment. Memory has room again: region 1 784 bytes, region 2 33 (step 22).
 
 ## Later (ideas, not decided yet)
 

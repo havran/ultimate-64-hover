@@ -18,9 +18,9 @@ start   sei
         lda #$35                ; all RAM except I/O
         sta $01
 .if IMAGE
-        jsr image_stash         ; the program as loaded to the REU, before anything in it changes
-start_warm                      ; (restart, land.asm: the start again from that image)
+        jmp cold_start          ; land.asm: the program to the REU, then start_rest, outside the resident code
 .fi
+start_rest .macro
         lda #$7f                ; no CIA interrupts
         sta $dc0d
         sta $dd0d
@@ -42,7 +42,11 @@ start_warm                      ; (restart, land.asm: the start again from that 
         sta $01
         jsr boot_screen
 .fi
+.if IMAGE
+        #vic_regs
+.else
         jsr vic_init
+.fi
 .if TURBO != 0
         lda #TURBO              ; ignored on a stock C64
         sta $d031
@@ -56,4 +60,8 @@ start_warm                      ; (restart, land.asm: the start again from that 
         sta framecnt
 .if COUNTER
         jsr fps_init
+.fi
+        .endm
+.if !IMAGE
+        #start_rest
 .fi

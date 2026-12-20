@@ -17,8 +17,7 @@ PICREG  = $d020         ;    (the program sets it to $d021 and makes the screen)
 zmin    = $24           ; phase 2: the bytes a row's spans reach
 zmax    = $25
 
-.if !TEST
-vic_init
+vic_regs .macro
         lda #$0b                ; DEN = 0: the border is all over the screen, no badlines
         sta $d011
         lda #0
@@ -36,6 +35,10 @@ vic_init
         lda #1
         sta $d01a
         sta $d019
+        .endm
+.if !TEST && !IMAGE             ; (IMAGE: start_rest has it inline)
+vic_init
+        #vic_regs
         rts
 .fi
 
@@ -362,7 +365,8 @@ hole_a
 ; the pause at the end of a line, in its own page so that its branch never crosses one
         .align 256
 line_wait
-        #delay LINEWAIT - 24    ; less its own jsr and rts, and setrow's
+        #delay LINEWAIT + 920 - 12 - 6 - ROWCYC     ; (LINEWAIT counts a setup of 920 cycles) less its own
+                                ; jsr and rts, and setrow's jsr
         rts
 
         .align 32
@@ -472,21 +476,40 @@ slide   .fill 16, $c9
         .byte $c5, $ea
         jmp line
 
-; patch the line's code to the row at page A and fetch its zero page bytes
-setrow
-        .for b = 0, b < 160, b += 1
-        .if b & 3
-        sta line + (b / 4) * 47 + 11 + ((b & 3) - 1) * 12 + 2
-        .else
-        sta copy + (b / 4) * 5 + 2
-        .fi
+; patch the line's code to the row at page A and fetch its zero page bytes: ROWCYC cycles with its rts
+ROWCYC  = 2 + 16 + 4 + 5 * (24 * 5 + 11) - 1 + 4 + 10 * 45 - 1 + 6
+setrow  tay                     ; 2
+        .for j = 0, j < 4, j += 1
+        sta copy + j * 5 + 2    ; 4 each: the copy loop's reads
         .next
+        ldx #4 * 47             ; 2     the 40 groups of eight pixels, every fifth
+        sec                     ; 2     (it stays set until X falls below 0)
+srline  tya                     ; 2
+        .for g = 0, g < 8, g += 1
+        .for j = 0, j < 3, j += 1
+        sta line + g * 5 * 47 + 11 + j * 12 + 2,x       ; 5 each
+        .next
+        .next
+        txa                     ; 2
+        sbc #47                 ; 2
+        tax                     ; 2
+        bcs srline              ; 3
+        .cerror (>srline) != (>*), "the loop over the line's code crosses a page"
+        ldx #9                  ; 2
+        ldy #36                 ; 2
 copy
-        .for b = 0, b < 160, b += 4
-        lda BUF * 256 + b
-        sta zbuf + b / 4
+        .for j = 0, j < 4, j += 1
+        lda BUF * 256 + j * 40,y        ; 4     (high byte patched; no page is crossed)
+        sta zbuf + j * 10,x     ; 4
         .next
-        rts
+        dey                     ; 2 each
+        dey
+        dey
+        dey
+        dex                     ; 2
+        bpl copy                ; 3
+        .cerror (>copy) != (>*), "the loop over the zero page bytes crosses a page"
+        rts                     ; 6
 
 ; one line of 320 pixels: 8 cycles a pixel, 7 before every eighth (hires.asm)
 hole_c
@@ -521,8 +544,8 @@ line_end
         jmp kdone
 +       clc                     ; 2
         adc #BUF + FIRSTROW     ; 2
-        jsr setrow              ; 12 cycles more than the code inline: line_wait is that much shorter
-        jsr line_wait           ; LINEWAIT cycles
+        jsr setrow              ; 6 + ROWCYC cycles
+        jsr line_wait           ; the rest of the line
         jmp line                ; 3
 
 kdone   lda #1                  ; only now: see ships.asm

@@ -760,6 +760,8 @@ def whole_program(pictures, phase, joy):
             inside = False
             picture = 1                         # black, the picture, black
             assert stamps[picture] == FIRST_PIXEL, "the picture has moved to %s" % (stamps[picture],)
+            rows = stamps[picture:-1:G.W]               # every row starts at the same cycle of its raster line
+            assert rows == [(TOPLINE + r, FIRST_PIXEL[1]) for r in range(LINES)], "a row has moved: %s" % rows
             got = bytes(writes[picture:-1])
             assert len(got) == G.W * LINES, "the display wrote %d pixels" % len(got)
             scroll = check_badlines(scroll, scrolls)

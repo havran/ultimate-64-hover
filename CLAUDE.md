@@ -73,7 +73,7 @@ The game lives in `mega/`; the root folder holds earlier stages (cube, ships, sp
 | `$0200` | row span counts; `$02A0` world STAGE; `$02C0` saucers; `$02F3` demo variables, `$02F8` WARM, `$02F9` the burst's |
 | `$0300` | `scrylo` / LINEB; `$03C9-$03FF` code copied by `low_init` (habs, altcol; full) |
 | `$0400-$047F` | text screen (3 rows); `$0480-$07FF` tables (copied from `low_load`) |
-| `$0801-$3EEF` | BASIC stub `SYS2061`, code and tables (region 1) |
+| `$0801-$3B98` | BASIC stub `SYS2061`, code and tables (region 1) |
 | `$3EA8-$3FFF` | HUD character set, 43 characters (VIC bank 0, `$D018 = $1E`); `HUD_CHARS` moves the start |
 | `$4000-$CFFF` | picture buffer, a page a row: 160 bytes of pixels (2 a byte), then span records. Rows 0-11 (`$4000-$4BFF`) are never shown: code region 2 (up to `prog_end`). At load time the rest holds one-time data that `start_up` copies away (tables, world data, drawing code, start screen, demo tape) before the first clear |
 | `$D000-$DFFF` | I/O; RAM under it (`$01 = $34` while drawing): `$D000` heights of the 16 x 16 tile window, `$D100` its pad flags, `$D200` exhaust, `$D278` drawing code |
@@ -81,8 +81,9 @@ The game lives in `mega/`; the root folder holds earlier stages (cube, ships, sp
 | `$FD00-$FF5F` | per-row extents (oldmin, oldmax, innl, innr); `$FF60-$FFF9` rectangles |
 | REU | bank 0 coarse heights, bank 1 radar rows, bank 2 demo tape (offset 0) and the program's image (`$2000`) |
 
-Memory is tight: region 1 has 6 B free (`region1_end` to the character set), region 2 none, the
-drawing under the I/O ~8 B, engine.asm's holes a few (check
+Free memory: region 1 has 784 B (`region1_end` to the character set), region 2 33 B, the
+drawing under the I/O ~8 B, engine.asm's holes (sections `sc_hole_a` .. `d`) a few. The start-up
+code (`cold_start` on) lies in the picture's memory, not in region 1 (check
 `.cerror` messages and `mega/land.lbl`). The stack page and page 3 hold code copied by `start_up`.
 Copy loops for blocks over 128 bytes must count up (`bpl` fails past 128).
 

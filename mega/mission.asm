@@ -270,6 +270,7 @@ hcolour lda #GK_GREEN
         lda #GK_RED
 +       rts
 
+        .section sc_hole_a      ; (in a hole of engine.asm)
 ; the gauge: a cell for every 512 of fuel, the last one in quarters (a last drop still shows)
 fuel_gauge
         lda f_fuel
@@ -323,6 +324,7 @@ gput    sta COLOUR + GK_BAR_AT,x
         dex
         bpl gloop
         rts
+        .send sc_hole_a
 
 bitlo   .byte 1, 2, 4, 8, 16, 32, 64, 128, 0
 bithi   .byte 0, 0, 0, 0, 0, 0, 0, 0, 1
