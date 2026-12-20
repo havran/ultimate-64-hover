@@ -32,6 +32,8 @@ The game lives in `mega/`; the root folder holds earlier stages (cube, ships, sp
 - **Bad lines stall the CPU even in turbo** (measured, real Ultimate). The beam-raced picture
   rewrites `$D011` YSCROLL every line so no bad line happens.
 - REU DMA with turbo: about 0.23 us a byte, about 8 us to set up one transfer (measured, real Ultimate).
+- After `$dc00` bits 7-6 change (any keyboard scan) the POT registers `$d419`/`$d41a` read 0 for up to
+  10 raster lines, then the true value (measured, real Ultimate): `start_up` and `buttons` leave port A at `$bf`.
 - REST reads/writes of memory (`machine:readmem`) stop the CPU: the picture flickers or shifts.
   Do not poll memory while the user looks at the picture.
 - The REST video stream call fails on fw 3.15a ("Network Host Resolve Error"). The user sees the
@@ -52,18 +54,18 @@ The game lives in `mega/`; the root folder holds earlier stages (cube, ships, sp
   tile window in view is made while flying (bilinear + noise, flat pads). Trees, houses, towers,
   rocks and saucers come from a hash of each 4 x 4 block, not from stored data. Nine 3 x 3 pads.
 - **Craft**: polygon model in the same picture, exhaust particles, physics at 50 steps/s. Joystick
-  turns/tilts (or W A S D), fire or `=` = engine, a second button (POT X or POT Y of port 2 below 128) or RETURN = guns; port A rests at `$bf` so that the SID reads port 2's POTs. Saucers: 3 sizes, 3 hits, points small 300 / medium
+  turns/tilts (or W A S D), fire or `=` = engine, a second button (POT X or POT Y of port 2 below 128) or RETURN = guns; port A rests at `$bf` so that the SID reads port 2's POTs, and `pots` reads them once a picture, before the keyboard. Saucers: 3 sizes, 3 hits, points small 300 / medium
   200 / big 100. Score 16-bit, 5 digits. The HUD redraws only when `m_dirty` is set.
 - **Demo**: F1 on the start screen, or 10 s without a key there. A tape of (stick bits, tick count) pairs (`mega/demo.tape`,
   made by `mega/demo_pilot.py` on the reference) is copied to REU bank 2 at start; `demo_in`
-  replays it and plays it again at its end. The button, `=` or SPACE restarts (below).
+  replays it: two pads, about a minute. Its end, the button, `=` or SPACE restarts (below).
 - **Restart**: `init` copies the program as loaded ($0801 to `image_end`) to REU bank 2 at `$2000`.
   RUN/STOP + RESTORE (`nmi_stop`) or ending the demo calls `restart`: the image back by DMA, `WARM = 1`,
   the start screen shows its list at once.
 - **Bursts** (saucer shot down: `ex_t/ex_bx/ex_bz`; crashed craft: by `f_timer`): 24 ticks, an
   implosion (8 ticks, points halved every two) then 16 sparks (`bline` from guns.asm, lines 2 px thick).
 - **Start screen** (`start.asm`): detects PAL/NTSC, Ultimate, turbo and REU, shows a checklist,
-  waits for SPACE (or F1: the demo; it starts by itself after 10 s without a key).
+  waits for SPACE or fire (or F1: the demo; it starts by itself after 10 s without a key).
 
 ## Memory map (land.prg)
 | address | what |
@@ -81,7 +83,7 @@ The game lives in `mega/`; the root folder holds earlier stages (cube, ships, sp
 | `$FD00-$FF5F` | per-row extents (oldmin, oldmax, innl, innr); `$FF60-$FFF9` rectangles |
 | REU | bank 0 coarse heights, bank 1 radar rows, bank 2 demo tape (offset 0) and the program's image (`$2000`) |
 
-Free memory: region 1 has 784 B (`region1_end` to the character set), region 2 33 B, the
+Free memory: region 1 has 776 B (`region1_end` to the character set), region 2 33 B, the
 drawing under the I/O ~8 B, engine.asm's holes (sections `sc_hole_a` .. `d`) a few. The start-up
 code (`cold_start` on) lies in the picture's memory, not in region 1 (check
 `.cerror` messages and `mega/land.lbl`). The stack page and page 3 hold code copied by `start_up`.
@@ -110,7 +112,7 @@ Copy loops for blocks over 128 bytes must count up (`bpl` fails past 128).
   measure rates; this polls memory, so not while the user watches); `run.py joy up fire` holds inputs.
 - REST API: `http://<ip>/v1/...` with header `X-Password`; check the firmware's docs before using a
   new call: https://1541u-documentation.readthedocs.io/en/latest/api/api_calls.html
-- Demo tape: `python mega/demo_pilot.py` (13-25 min, writes `mega/demo.tape`; the tape must fit
+- Demo tape: `python mega/demo_pilot.py` (writes `mega/demo.tape`; 13-25 min for nine pads, two not timed; `--cut` shortens the tape there is; the tape must fit
   below `$D000` in the PRG, ~6 KB).
 - ue2emu: read `E:\Retro Gaming\_commodore64_\_emulators_\ue2emu-0.8.0-windows-x86_64\AI_OVLADANIE.md`
   (Slovak). Own headless instance, from that folder, with a **copy** of the flash file:

@@ -1,8 +1,9 @@
 """The demo's autopilot: flies the game on the reference (ref_land.tick), shoots as many saucers as it
-can on the way, lands on all nine pads, and writes the sticks as mega/demo.tape.
+can on the way, lands on PADS pads, and writes the sticks as mega/demo.tape.
 
     python mega/demo_pilot.py            plan and write mega/demo.tape (a few minutes)
     python mega/demo_pilot.py --nohunt   only the pads
+    python mega/demo_pilot.py --cut      shorten the mega/demo.tape there is to PADS pads (seconds)
 
 The pilot is a short look-ahead (model predictive control): at every third tick it tries each stick
 position, with and without the engine, runs the reference a few ticks forward and keeps the one that
@@ -11,7 +12,7 @@ run starts) and only one that brings it down without a crash is used. The tape i
 what the reference does: the 6502 matches the reference tick for tick (mega/test_land.py).
 
 Tape: pairs (stick bits of a tick, number of ticks), as the 6502's demo_in (mega/lowcode.asm) reads
-them from the REU; the ticks end with the new game that follows the ninth pad.
+them from the REU; the ticks end REST ticks after the last pad, and the program goes back to its start screen.
 """
 import math
 import os
@@ -30,6 +31,8 @@ V = G.SIDE_STEP / 65536.0               # tiles a tick for one unit of velocity
 DIRS8 = [(RIGHT, (1, 0)), (UP | RIGHT, (1, 1)), (UP, (0, 1)), (UP | LEFT, (-1, 1)),
          (LEFT, (-1, 0)), (DOWN | LEFT, (-1, -1)), (DOWN, (0, -1)), (DOWN | RIGHT, (1, -1))]
 CANDS = [0] + [bits for bits, _ in DIRS8]
+PADS = 2                                # the demo lands on so many pads ...
+REST = 100                              # ... and stands on the last one for two seconds
 CLEAR = 38                              # units over the highest thing ahead
 
 
@@ -349,7 +352,7 @@ def plan(hunt=True, log=print):
     here = 0
     visited = {0}
     order = []
-    while len(visited) < 9:
+    while len(visited) < 1 + PADS:
         left = [i for i in range(9) if i not in visited]
         nxt = min(left, key=lambda i: dist(pad_centre(here)[0], pad_centre(i)[0]))
         order.append(nxt)
@@ -381,10 +384,28 @@ def plan(hunt=True, log=print):
         log("pad %d -> %d: %d ticks, %d saucers, fuel %d, score %d" % (here, nxt, len(f.sticks) - t0, kills,
                                                                           f.s["fuel"] >> 8, f.s["score"]))
         here = nxt
-    assert f.s["visited"] == 0x1FF, bin(f.s["visited"])
-    for _ in range(f.s["win"] + 4):                          # the win: a while, then a new game
-        f.tick(0)
+    assert bin(f.s["visited"]).count("1") == 1 + PADS, bin(f.s["visited"])
     return f
+
+
+def cut(sticks):
+    """The sticks up to the landing on the last of PADS pads, and REST ticks on it."""
+    s = G.start()
+    for n, joy in enumerate(sticks):
+        s = G.tick(s, joy)
+        assert s["lives"] == G.start()["lives"], "the tape crashes at tick %d" % n
+        if bin(s["visited"]).count("1") == 1 + PADS:
+            break
+    else:
+        raise RuntimeError("the tape does not reach %d pads" % PADS)
+    for _ in range(REST):
+        s = G.tick(s, 0)
+    assert s["mode"] == F.LANDED, s["mode"]
+    return list(sticks[:n + 1]) + [0] * REST, s
+
+
+def decode(tape):
+    return [tape[i] for i in range(0, len(tape), 2) for _ in range(tape[i + 1])]
 
 
 def encode(sticks):
@@ -401,12 +422,11 @@ def encode(sticks):
 
 def main():
     hunt = "--nohunt" not in sys.argv
-    f = plan(hunt)
-    tape = encode(f.sticks)
-    kills = sum(1 for sc in SAUCERS if not alive(f.s, sc))
-    print("%d ticks (%.0f s at 50 a second), %d tape bytes, %d saucers down, score %d, lives %d" % (
-        len(f.sticks), len(f.sticks) / 50.0, len(tape), kills, f.s["score"], f.s["lives"]))
     path = os.path.join(HERE, "demo.tape" if hunt else "demo_nohunt.tape")
+    sticks, s = cut(decode(open(path, "rb").read()) if "--cut" in sys.argv else plan(hunt).sticks)
+    tape = encode(sticks)
+    print("%d ticks (%.0f s at 50 a second), %d tape bytes, score %d, lives %d" % (
+        len(sticks), len(sticks) / 50.0, len(tape), s["score"], s["lives"]))
     with open(path, "wb") as out:
         out.write(tape)
     print("written", path)

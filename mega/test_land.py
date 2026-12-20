@@ -43,6 +43,9 @@ FIRST_PIXEL = (TOPLINE, 1062)            # raster line and cycle of the picture'
 # a bad line can begin anywhere in these cycles of a raster line (cycle 0 here is about the VIC's first)
 BADLINE_FROM, BADLINE_TO = 600, 3600
 UP, DOWN, LEFT, RIGHT, FIRE = 1, 2, 4, 8, 16
+# the POT registers read 0 after port A has chosen other ports, until the SID has measured anew: up to 8 to
+# 10 raster lines (measured, real Ultimate 64-II)
+POT_SETTLE = 10 * 63 * 63
 
 
 def assemble(name, **defines):
@@ -74,7 +77,7 @@ class Banked(list):
         self.stick = 0xFF                   # joystick 2: a 0 bit pulls its line of port A low
         self.keys = set()                   # keys down: (column, row) of the matrix
         self.pots = {1: (255, 255), 2: (255, 255)}      # POT X, POT Y of the two ports
-        self.rest = 0xFF                    # port A while the SID measured them
+        self.mpu, self.switched = None, None            # the cycle port A last chose other ports for them
         list.__setitem__(self, 1, 0x37)
 
     def _io(self, a):
@@ -90,11 +93,16 @@ class Banked(list):
             low = ~(self.io[0xC00] & self.stick)
             return 0xFF & ~sum(1 << row for row in {r for c, r in self.keys if low >> c & 1})
         if a in (0xD419, 0xD41A):           # the ports connected by bit 6 (1) and bit 7 (2); none: open
-            return min([self.pots[p][a - 0xD419] for p in (1, 2) if self.rest >> 5 + p & 1] or [255])
+            if self.switched is not None and 0 <= self.mpu.processorCycles - self.switched < POT_SETTLE:
+                return 0
+            rest = self.io[0xC00]
+            return min([self.pots[p][a - 0xD419] for p in (1, 2) if rest >> 5 + p & 1] or [255])
         return self.io[a - 0xD000]
 
     def __setitem__(self, a, v):
         if self._io(a):
+            if a == 0xDC00 and (v ^ self.io[0xC00]) & 0xC0 and self.mpu:
+                self.switched = self.mpu.processorCycles
             self.io[a - 0xD000] = v
             if a == 0xDF01 and v & 0x80:
                 self._dma(v)
@@ -123,6 +131,7 @@ def machine_of(prg, labels):
     machine = T.Machine.__new__(T.Machine)
     machine.labels, machine.mpu, machine.cycles_by_pc = labels, T.MPU(memory=Banked()), None
     machine.mem = machine.mpu.memory
+    machine.mem.mpu = machine.mpu
     with open(prg, "rb") as f:
         data = f.read()
     load = data[0] | data[1] << 8
@@ -501,17 +510,34 @@ def buttons():
     mem[labels["joyinj"]] = 0xFF
     list.__setitem__(mem, 1, 0x35)
 
-    def joyval(stick=0xFF, keys=(), pots=(255, 255)):
-        mem.stick, mem.keys = stick, set(keys)
-        mem.pots[2], mem.rest = pots, mem.io[0xC00]     # (measured before the call: as the last one left port A)
+    # the first picture: the start screen leaves port A at a column of the keyboard, which connects other POTs
+    first = machine_of(*assemble("land_test", TEST=1))
+    first.run_to(first.labels["start_up"], 1_000_000)
+    first.mem[0xDC00], first.mem.pots[1] = 0x7F, (0, 0)
+    first.run_to(first.labels["main_loop"], 100_000_000)
+    first.run_to(first.labels["buttons"])
+    assert first.mem[first.labels["second"]] & 0x80, "the first picture sees a second button nobody holds"
+
+    def call(label):
         back = 0x0200                               # a return address nothing else runs at
         for byte in ((back - 1) >> 8, (back - 1) & 0xFF):
             mem[0x100 + mpu.sp] = byte
             mpu.sp = (mpu.sp - 1) & 0xFF
-        mpu.pc = labels["buttons"]
+        mpu.pc = labels[label]
         while mpu.pc != back:
             mpu.step()
-        return mem[labels["joyval"]]
+
+    def joyval(stick=0xFF, keys=(), pots=(255, 255)):
+        mem.stick, mem.keys, mem.pots[2] = stick, set(keys), pots
+        mpu.processorCycles += POT_SETTLE           # a picture between two looks at the second button ...
+        if "pots" in labels:
+            call("pots")
+        got = None
+        for tick in range(2):                       # ... and two ticks of the world right after each other
+            call("buttons")
+            assert got in (None, mem[labels["joyval"]]), "the second tick of a picture reads something else"
+            got = mem[labels["joyval"]]
+        return got
 
     # the keys, in the order of joyval's bits: W up, S down, A left, D right, = the engine, RETURN the guns,
     # SPACE (bit 6)
@@ -842,8 +868,8 @@ def restarted(machine, how):
 
 
 def demo_ends():
-    """The end of the tape starts the demo again (a new game, the tape from its start); a move of the stick
-    changes nothing; the button, = or SPACE ends it: the program starts again from its image in the REU."""
+    """The end of the tape, the button, = or SPACE ends the demo: the program starts again from its image in
+    the REU; a move of the stick changes nothing."""
     for how in ("tape", "stick", "button", "equals", "space"):
         tape = bytes([FIRE | UP, 6, FIRE, 4]) + (bytes([0, 0]) if how == "tape" else bytes([FIRE, 200]))
         machine = build()
@@ -851,8 +877,9 @@ def demo_ends():
         assert mem[labels["WARM"]] == 0, "a start from the load is not a warm one"
         mem.reu[2 << 16:(2 << 16) + len(tape)] = tape
         mem[labels["demo"]] = 1
-        stop = how in ("button", "equals", "space")
-        for n in range(8 if how == "tape" else 3):
+        stop = how != "stick"
+        last = 5 if how == "tape" else 2                # the tape above has ten ticks: five pictures
+        for n in range(last + 1):
             mem[labels["joyinj"]] = 0xFF
             mem.keys = set()
             if n == 2:                                  # the player: a move, the button or SPACE
@@ -864,7 +891,7 @@ def demo_ends():
                     mem.keys = {(6, 5)}
                 elif how == "space":
                     mem.keys = {(7, 4)}
-            if stop and n == 2:
+            if stop and n == last:
                 restarted(machine, how)
                 break
             machine.run_to(labels["phase2"], 5_000_000)
@@ -873,10 +900,7 @@ def demo_ends():
             continue
         assert mem[labels["demo"]] == 1, "the demo is wrong after %s" % how
         assert mem[labels["m_visited"]] == 1 and mem[labels["m_lives"]] == 3, how
-        if how == "tape":                               # the tape was read again from its start
-            assert mem[labels["tp_lo"]] + 256 * mem[labels["tp_hi"]] < 6, "the tape did not start again"
-    print("demo: the tape's end plays it again; the button or SPACE starts the program again from the REU; "
-          "the stick does not")
+    print("demo: the tape's end, the button, = or SPACE starts the program again from the REU; the stick does not")
 
 
 def restore_key():

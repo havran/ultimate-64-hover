@@ -1,7 +1,7 @@
 ; The start screen, in the start-up code (the picture's memory: gone once the game runs).
 ;
 ; check_machine  finds out what the program runs on and whether it has what it needs, shows that
-;                in text with the ROM's characters and waits for SPACE. With something missing
+;                in text with the ROM's characters and waits for SPACE or fire. With something missing
 ;                SPACE checks again (the settings can be changed in the Ultimate's menu meanwhile).
 ;                Leaves `ntsc` set, the display off.
 ; set_timing     the display's waits for NTSC (engine.asm)
@@ -180,7 +180,7 @@ st_show jsr st_draw
         sta $d011
         rts
 
-; Z set while SPACE is down
+; Z set while SPACE or the fire button of the joystick in port 2 is down
 st_space   lda #$ff
         sta $dc02
         lda #0
@@ -189,7 +189,12 @@ st_space   lda #$ff
         sta $dc00
         lda $dc01
         and #$10
-        rts
+        beq +
+        lda #$ff                ; no column of the keyboard: the joystick alone
+        sta $dc00
+        lda $dc00
+        and #$10
++       rts
 
 ; Z set while F1 is down
 st_dkey    lda #$ff
@@ -212,7 +217,7 @@ st_anykey  lda #$ff
         cmp #$ff
         rts
 
-; until SPACE is up for a frame
+; until SPACE and fire are up for a frame
 st_unpressed
         jsr st_space
         beq st_unpressed
@@ -693,7 +698,7 @@ st_s_fix_t3 #st_str ST_NEXT, ST_LABEL, ST_CGREY, " (64 MHz needs an Ultimate 64-
 st_s_fix_r1 #st_str ST_NEXT, ST_LABEL, ST_CYELLOW, "Menu, C64 and Cartridge Settings:"
 st_s_fix_r2 #st_str ST_NEXT, ST_LABEL, ST_CWHITE, " RAM Expansion Unit: Enabled"
 st_s_fix_r3 #st_str ST_NEXT, ST_LABEL, ST_CGREY, " (the world is kept there)"
-st_s_start  #st_str 24, 5, ST_CLGREEN, "SPACE to play, F1 for the demo"
+st_s_start  #st_str 24, 4, ST_CLGREEN, "SPACE or fire to play, F1: demo"
 st_s_start2 #st_str 22, 5, ST_CGREY, "(the demo starts after 10 s)"
 st_s_retry  #st_str 24, 7, ST_CYELLOW, "Press SPACE to check again"
 

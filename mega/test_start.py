@@ -98,8 +98,9 @@ def text(mem, row):
     return "".join(char(mem[0x400 + 40 * row + i]) for i in range(40)).rstrip()
 
 
-def run(name, go=False, pace=2, late=False, **hardware):
-    """Run check_machine up to its screen, then press SPACE (go: poke st_go instead). pace: video
+def run(name, go=False, fire=False, pace=2, late=False, **hardware):
+    """Run check_machine up to its screen, then press SPACE (go: poke st_go instead, fire: the
+    joystick's button). pace: video
     frames before each line of the check list (the program's: 50, slow to simulate at 64 MHz).
     The lines' times come back in `seen`. late: wait for the turbo to show up on the finished screen."""
     prg, labels = T.assemble("land")
@@ -147,14 +148,17 @@ def run(name, go=False, pace=2, late=False, **hardware):
             break
     if go:
         mem[labels["st_go"]] = 1
+    elif fire:
+        mem.stick = 0xEF
     else:
         mem.keys = {SPACE}
     for n in range(2000):
         where = until(labels["st_space"], labels["st_again"], 0)
         if where != labels["st_space"]:
+            assert go or n > 2, "%s: it goes on before the button is up" % name
             break
         if n == 2:
-            mem.keys = set()                             # SPACE up again
+            mem.keys, mem.stick = set(), 0xFF            # up again
     assert where != labels["st_space"], "%s: SPACE does nothing" % name
     return screen, mem[labels["ntsc"]], where == 0        # True: the game starts
 
@@ -171,10 +175,10 @@ def expect(screen, *parts):
 def main():
     screen, ntsc, starts = run("PAL, all there")
     expect(screen, "VIDEO MODE: PAL", "SYSTEM:     Ultimate 64-II",
-           "TURBO:      Enabled (64 MHz)", "REU:        Enabled", "SPACE to play, F1 for the demo", "RETURN")
+           "TURBO:      Enabled (64 MHz)", "REU:        Enabled", "SPACE or fire to play, F1: demo", "RETURN")
     assert ntsc == 0 and starts
     screen, ntsc, starts = run("NTSC, all there", lines=263, cycles=65)
-    expect(screen, "VIDEO MODE: NTSC", "Enabled (64 MHz)", "SPACE to play, F1 for the demo")
+    expect(screen, "VIDEO MODE: NTSC", "Enabled (64 MHz)", "SPACE or fire to play, F1: demo")
     assert ntsc == 1 and starts
     screen, ntsc, starts = run("turbo off", speed=1, pace=50)          # at the program's own pace
     expect(screen, "VIDEO MODE: PAL", "NOT ENABLED", "Turbo Control: U64 Turbo Registers", "check again")
@@ -199,9 +203,11 @@ def main():
     expect(screen, "Enabled (64 MHz)")
     screen, ntsc, starts = run("turbo later than the screen waits", after=2_500_000, late=True)
     expect(screen, "NOT ENABLED", "check again")
-    expect(seen["late"], "Enabled (64 MHz)", "SPACE to play, F1 for the demo")
+    expect(seen["late"], "Enabled (64 MHz)", "SPACE or fire to play, F1: demo")
     assert starts
     screen, ntsc, starts = run("go poked instead of SPACE", go=True)
+    assert starts
+    screen, ntsc, starts = run("fire instead of SPACE", fire=True)
     assert starts
     print("OK")
 

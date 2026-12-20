@@ -165,6 +165,7 @@ main_loop
 .fi
         lda wticks              ; ticks of the world: two a picture (PAL's two video frames);
         sta tleft               ; in NTSC as many as keep 50 a second
+        jsr pots                ; (guns.asm) the second button, before the keyboard is read
 -       jsr step
         dec tleft
         bne -
@@ -750,6 +751,8 @@ start_up
         jsr check_machine       ; the start screen (start.asm)
         jsr set_timing
 .fi
+        lda #$bf                ; port A at rest as buttons (guns.asm) leaves it: the start screen's keyboard
+        sta $dc00               ; scan must not be what the first look at the second button sees
         jsr copy_data           ; before the picture is cleared: they load there
         jsr qtab_init
         jsr reu_init

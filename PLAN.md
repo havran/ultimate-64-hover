@@ -28,20 +28,22 @@ reference, then ue2emu and the real Ultimate.
 | 19 | Free memory: the row setup between two picture lines was in `engine.asm` twice (`setrow` and a copy inline after `line_end`); now one `jsr setrow`, `line_wait` 12 cycles shorter. Region 1: 610 bytes free (was 13) | py65 (quick, PAL), the real Ultimate: picture fine in PAL and NTSC (user) |
 | 20 | Back to the start screen: Run/Stop + Restore (any time) and ending the demo (button, `=`, SPACE) restart the program from the copy of its image that `init` puts in REU bank 2 (offset `$2000`) before anything changes; the start screen then shows its list at once. The NMI handler and `restart` are about 60 bytes of region 1 | py65 (quick, PAL: RESTORE alone does nothing, with RUN/STOP it restarts; the demo's end restarts; the image equals the PRG), `test_start.py`; the real Ultimate: the build runs (user), Restore not reported separately |
 | 18 | Bigger explosion: a saucer shot down and a crashed craft implode (pulled to their middle, halved every two ticks; the saucer white with no shadow), then sixteen sparks fly out (lines two pixels thick, white, yellow, orange, red; a saucer's times its size, across the view at its depth; 24 ticks in all). Room: `sd_idx` moved out from under the I/O, spark helpers in `engine.asm`'s hole d; region 1 has 13 bytes left | py65 (poses with every age of a burst, saucers shot and solid; quick), the reference over the whole map (every spark within the 6502's bytes); the real Ultimate: looks right (user) |
-| 21 | A second fire button shoots the guns: POT X or POT Y of port 2 below 128 (`$d419`, `$d41a`), RETURN as before. `mega/joytest.asm` shows both ports live | py65 (quick, PAL and NTSC: every stick state, both buttons, every key combination); the real Ultimate: the second button shoots (user, a stick wired to POT Y) |
-| 22 | Free memory: the row setup between two picture lines as two loops (680 bytes unrolled, now about 130; 215 cycles longer, taken from the wait at the line's end), the start-up code out of the resident region, the rotation's table patches as a loop, two routines into the alignment holes. Region 1: 784 bytes free (was 6), region 2: 33 (was 0) | py65 (quick, PAL and NTSC; every row of the picture starts on its cycle); the real Ultimate: picture and second button OK (user), Restore not reported |
+| 21 | A second fire button shoots the guns: POT X or POT Y of port 2 below 128 (`$d419`, `$d41a`), RETURN as before. `mega/joytest.asm` shows both ports live | py65 (quick, PAL and NTSC: every stick state, both buttons, every key combination); the real Ultimate: the first version (`61fc5d3`, `cdda5d8`) shot all the time, for the POT registers read 0 for up to 10 raster lines after the keyboard is read; now read once a picture before that. The start screen left port A at a keyboard column, so one volley flew at the start: `start_up` puts it at rest. Released reads `$ff` and no shot flies in three starts of three (measured); shooting with the button OK (user) |
+| 22 | Free memory: the row setup between two picture lines as two loops (680 bytes unrolled, now about 130; 215 cycles longer, taken from the wait at the line's end), the start-up code out of the resident region, the rotation's table patches as a loop, two routines into the alignment holes. Region 1: 776 bytes free (was 6), region 2: 33 (was 0) | py65 (quick, PAL and NTSC; every row of the picture starts on its cycle); the real Ultimate: picture OK (user), Restore not reported |
+| 23 | The joystick's fire starts the game from the start screen, as SPACE does (it waits until the button is up again) | py65 (`test_start.py`), the real Ultimate (user) |
+| 24 | The demo lands on two pads (59 s, was nine in 333 s), then the start screen comes back and starts it again after 10 s without a key; the tape is 1 KB (was 5.4) | py65 (quick, PAL and NTSC), the real Ultimate (user; one round read over the network: starts by itself, two pads, start screen, again) |
 
 Test releases: v0.1.0 to v0.1.8 on GitHub.
 
 ## Next (asked for)
 
-Nothing asked for at the moment. Memory has room again: region 1 784 bytes, region 2 33 (step 22).
+Nothing asked for at the moment. Memory has room again: region 1 776 bytes, region 2 33 (step 22).
 
 ## Later (ideas, not decided yet)
 
 - Saucers that move and attack; waves or missions with rising difficulty.
 - A high score table; a title tune.
-- Demo tape made after each gameplay change (the planner takes 13-25 min).
+- Demo tape made after each gameplay change (the planner took 13-25 min for nine pads).
 - 48 MHz boards: tried on the real Ultimate (18 Dec 2026, a test build writing `$8E` to `$D031`, the
   start screen's speed check relaxed): it does not keep up in NTSC nor in PAL (user). The display's
   lines are counted in 64 MHz cycles; 48 MHz would need its own display timing and less work a line.

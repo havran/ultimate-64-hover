@@ -6,6 +6,17 @@
 
 QSLOT   = NCRAFT + C_NVERT              ; four screen points behind the craft's: a barrel's corners
 
+; A second button pulls the SID's POT X or POT Y to +5 V: it reads about 0, else 255. Port A's bits 7 and 6
+; connect the POTs of port 2 and of port 1 (a mouse there must not shoot). After they change, as while the
+; keyboard is read, both registers read 0 until the SID has measured anew, up to 10 raster lines (measured,
+; real Ultimate 64-II). So this is called once a picture, before its first tick reads the keyboard: port A
+; has been at rest since the picture before.
+pots    lda $d419
+        and $d41a
+        sta second
+        rts
+second  .byte $ff
+
 ; The keys, one for each bit of joyval, in the order of the bits: up W, down S, left A, right D, the engine
 ; "=", the guns RETURN, and SPACE (bit 6: only the demo asks for it). kcol: what to write to $dc00 to
 ; select the key's column, keyrow: its row's bit. The keyboard and the joystick are one input: a line low
@@ -19,15 +30,12 @@ buttons ldx #6
         rol c_tmp                       ; the keys up, bit 0 the last (W)
         dex
         bpl -
-; the joystick joins the keys; the bits of joyval: 0 up, 1 down, 2 left,
-; 3 right, 4 the engine (the button or "="), 5 the guns (a second button or RETURN), 6 SPACE (nothing but
-; the demo uses it). A second button pulls the SID's POT X or POT Y of port 2 to +5 V: it reads about 0,
-; else 255. The SID measures every 512 cycles of 1 MHz, so the value is from before this call: port A rests
-; at $bf (bit 7 connects the POTs of port 2, bit 6, low, would port 1's: a mouse there must not shoot).
-        lda #$bf                ; the lines of the joystick high: it pulls them low
+; the joystick joins the keys; the bits of joyval: 0 up, 1 down, 2 left, 3 right, 4 the engine (the button
+; or "="), 5 the guns (a second button or RETURN), 6 SPACE (nothing but the demo uses it). Port A rests at
+; $bf: the lines of the joystick high, for it pulls them low, and the POTs of port 2 connected (see pots)
+        lda #$bf
         sta $dc00
-        lda $d419
-        and $d41a               ; bit 7 low: a second button
+        lda second              ; bit 7 low: a second button, as bit 5
         lsr a
         lsr a
         ora #$df                ; as bit 5

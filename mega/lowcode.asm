@@ -9,8 +9,8 @@
 
 ; ------------------------------------------------------------ page 1
 ; The demo: a tape of (stick, ticks) pairs in the REU (bank 2), the stick bits of a tick as buttons
-; would give them. The end of the tape starts it again (a new game, the tape from its start); the
-; joystick's button, "=" or SPACE ends the demo: back to the start screen (restart, land.asm).
+; would give them. The end of the tape (two pads, then a short rest) is the end of the demo, and so is the
+; joystick's button, "=" or SPACE: back to the start screen (restart, land.asm).
 DEMOV   = $02f3
 demo    = DEMOV                 ; 1 while the demo plays
 tp_val  = DEMOV + 1             ; the tape's entry: the stick ...
@@ -26,9 +26,7 @@ demo_in lda demo
         beq demo_out
         lda joyval              ; the button or "=" (bit 4), or SPACE (bit 6): the demo is over
         and #$50
-        beq +
-        jmp restart             ; (land.asm) back to the start screen
-+
+        bne demo_end
         lda tp_cnt
         bne demo_have
         lda #<tp_val            ; the next entry: two bytes from the REU
@@ -62,9 +60,7 @@ demo_have
 demo_out
         rts
 demo_end
-        sta tp_lo               ; (A is 0) the tape again from its start, and the same new game
-        sta tp_hi
-        jmp game_new
+        jmp restart             ; (land.asm) the start screen, which starts the demo again after 10 s
 
 ; one more hit (an entry that is another block's goes); the third one brings it down: 300, 200, 100
 ; points, and the bar redraws the score

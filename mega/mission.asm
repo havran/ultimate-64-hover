@@ -287,8 +287,7 @@ fuel_gauge
         adc hdig                ; ... and half of it more: 0 .. 140 quarter cells
         adc hbits
         bne gset
-        lda f_fuel
-        ora f_fuel + 1
+        lda f_fuel              ; (less than 128: the high byte is 0)
         beq gset
         lda #1
 gset    tay

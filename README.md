@@ -24,7 +24,7 @@ You need:
 
 Copy the file to the Ultimate (USB or FTP) and choose **Run**. A start screen lists what it
 found (PAL or NTSC, the model, turbo, REU), one line a second, says what to switch on if
-something is missing, and waits for **SPACE** (play) or **F1** (the demo, below; it starts by itself after 10 seconds without a key). The turbo shows a
+something is missing, and waits for **SPACE** or the joystick's **fire** (play) or **F1** (the demo, below; it starts by itself after 10 seconds without a key). The turbo shows a
 few seconds after the program starts; the screen waits for it.
 
 PAL: 25 pictures a second. NTSC: 30, with the game at the same speed (there a video frame gets
@@ -65,8 +65,8 @@ show a phantom key; use one or the other at a time.)
 - A new pad scores 100, plus the fuel left, plus a bonus for being quick. You have three lives.
   The score has five digits (it wraps at 65536).
 - **Demo**: press **F1** on the start screen (or touch no key for 10 seconds) and the craft flies itself: it shoots the saucers on its
-  way and lands on all nine pads (about five and a half minutes), then starts again, over and over. The
-  joystick's **button**, the **=** key or **SPACE** ends it and goes back to the start screen (moving the stick does not). The flight is a tape of stick positions in the REU
+  way and lands on two pads (about a minute), then the start screen comes back, which starts the demo
+  again after 10 seconds. The joystick's **button**, the **=** key or **SPACE** ends it sooner (moving the stick does not). The flight is a tape of stick positions in the REU
   (`mega/demo.tape`, made by `mega/demo_pilot.py` on the reference, so it is exactly what the
   reference does).
 
