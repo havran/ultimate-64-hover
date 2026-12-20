@@ -188,7 +188,7 @@ def check_text(machine, state, what):
 
 FIELDS = (("camx", 2), ("camz", 2), ("f_xh", 1), ("f_zh", 1), ("f_pad", 1), ("m_visited", 2), ("m_target", 1), ("m_lives", 1), ("m_score", 2), ("m_bonus", 1), ("m_sub", 1), ("m_win", 1), ("snd_mode", 1), ("snd_vis", 2), ("snd_at", 1), ("snd_left", 1), ("snd_ctrl", 1), ("snd_beep", 1), ("f_xfrac", 1), ("f_zfrac", 1), ("f_alt", 2), ("f_vx", 2), ("f_vz", 2),
           ("f_vy", 2), ("c_yaw", 1), ("c_tilt", 1), ("f_mode", 1), ("f_timer", 1), ("f_fuel", 2),
-          ("sh_cool", 1), ("spin", 1), ("ex_t", 1), ("ex_bx", 1), ("ex_bz", 1))
+          ("sh_cool", 1), ("spin", 1), ("spinh", 1), ("ex_t", 1), ("ex_bx", 1), ("ex_bz", 1))
 # a shot's arrays: (name, which of its values, the byte)
 SHOT_BYTES = (("sh_xl", 0, 0), ("sh_xh", 0, 8), ("sh_zl", 1, 0), ("sh_zh", 1, 8), ("sh_al", 2, 0),
               ("sh_ah", 2, 8), ("sh_vx", 3, 0), ("sh_vz", 4, 0), ("sh_vyl", 5, 0), ("sh_vyh", 5, 8),
@@ -207,7 +207,7 @@ def fields(state):
             "f_zfrac": state["z"] & 255, "f_alt": state["alt"], "f_vx": state["vx"] & 0xFFFF,
             "f_vz": state["vz"] & 0xFFFF, "f_vy": state["vy"] & 0xFFFF, "c_yaw": state["yaw"],
             "c_tilt": state["tilt"], "f_mode": state["mode"], "f_timer": state["timer"], "f_fuel": state["fuel"],
-            "sh_cool": state["cool"], "spin": state["spin"], "ex_t": state["boom"][0], "ex_bx": state["boom"][1],
+            "sh_cool": state["cool"], "spin": state["spin"] & 255, "spinh": state["spin"] >> 8, "ex_t": state["boom"][0], "ex_bx": state["boom"][1],
             "ex_bz": state["boom"][2]}
 
 
@@ -306,18 +306,19 @@ def near_saucer(rnd):
     tx, tz, _ = rnd.choice(SAUCER_VIEWS)
     camx, camz = tx * 256 + rnd.randrange(256), tz * 256 + rnd.randrange(256)
     alt = G.L.HMAP[(tz + 4) & G.L.MASK][tx & G.L.MASK] + rnd.randrange(10, 120)
-    out = {}
+    spin = rnd.randrange(65536)                 # (their heights change with the world's ticks)
+    out = {"spin": spin}
     if rnd.random() < 0.7:                      # right at one: the craft's tile near the saucer's
         near = [(c, t, h, k) for k in range(G.L.TILESZ) for c, t, h, _ in G.saucer_tiles(tx, tz, k)]
         c, t, h, k = rnd.choice(near)
         ground = G.L.HMAP[(tz + k) & G.L.MASK][t]
         camx = (t - rnd.randrange(-1, 2)) * 256 + rnd.randrange(256)
         camz = (tz + k - 4 + rnd.randrange(-1, 2)) * 256 + rnd.randrange(256)
-        alt = ground + G.SAUCER_HOVER[h >> 6 & 1] + rnd.randrange(-30, 31)
+        alt = ground + G.saucer_hover(h, spin) + rnd.randrange(-30, 31)
         if rnd.random() < 0.6:                  # a shot in it, or beside it, and the saucer hit before
             sx = (t + rnd.randrange(-1, 2)) * 256 + rnd.randrange(256)
             sz = (tz + k + rnd.randrange(-1, 2)) * 256 + rnd.randrange(256)
-            sa = (ground + G.SAUCER_HOVER[h >> 6 & 1] + rnd.randrange(-35, 36)) * 256 + rnd.randrange(256)
+            sa = (ground + G.saucer_hover(h, spin) + rnd.randrange(-35, 36)) * 256 + rnd.randrange(256)
             shots = list(G.NO_SHOTS)
             shots[rnd.randrange(G.SHOTS)] = (sx, sz, sa, rnd.randrange(-3, 4), rnd.randrange(-3, 4), 0, 20)
             out["shots"] = tuple(shots)
@@ -381,7 +382,8 @@ def pose(rnd, n):
     if state["snd"]["at"] != G.SD.NONE and rnd.random() < 0.5:
         state["snd"].update(at=state["snd"]["at"] + 3, left=rnd.randrange(4))
     state["rng"] = rnd.randrange(1, 256)
-    state["spin"] = rnd.randrange(256)
+    if n % 5 not in (2, 4):                     # (near_saucer has set it)
+        state["spin"] = rnd.randrange(65536)
     # shots in the air about the craft, some of them about to leave the tiles or to hit the ground
     mask = G.L.MAPN * 256 - 1
     state["cool"] = rnd.randrange(G.SHOT_COOL + 1)

@@ -52,8 +52,8 @@ sc_shot jsr sc_scan
 sc_test lda sc_hit
         cmp #2
         bcs sc_out              ; one is hit already
-        jsr sc_alt_phase
         jsr sc_size
+        jsr sc_alt_phase
         ldx sc_sx
         lda sh_xl,x             ; along x: the place in the tile in 1/32, then the tiles
         lsr a

@@ -130,9 +130,13 @@ SHOT_COLOUR = ("craft", 15)
 SHOT_HALFW = L.TILESX // 2 * L.T        # a shot leaving the drawn tiles is gone
 SHOT_DEAD = (0, 0, 0, 0, 0, 0, 0)       # x, z (tiles 8.8), alt (units 8.8), vx, vz, vy, life
 NO_SHOTS = (SHOT_DEAD,) * SHOTS
-# the saucers: stationary, spinning, over the land. The world is cut into blocks of 8 x 8 tiles; a
+# the saucers: spinning over the land, each over its own tile, climbing and sinking. The world is cut into blocks of 8 x 8 tiles; a
 # hash of the block says whether it holds one (about every second block) and on which tile.
-SAUCER_HOVER = (48, 64)             # over the tile's ground, by the hash's bit 6
+# The height over the tile's ground by the size (1, 2, 3): the lowest, and how far up from there. A saucer
+# goes smoothly from one random height to the next: 64 ticks each for the small ones, 85, 128 for the big.
+# (Lowest: a craft standing on a pad is out of reach, and the big ones' sparks stay over the ground.)
+SAUCER_LOW = (28, 36, 49)
+SAUCER_RISE = (82, 70, 56)
 SAUCER_TOP, SAUCER_BOT = 4, 10      # the apexes over and under the rim
 SAUCER_SHIFT = 3                    # the rim's radius is SIN >> 3: 16, a tile across
 SAUCER_RING = 8
@@ -159,6 +163,20 @@ NO_BOOM = (0, 0, 0)                 # ticks left, bx, bz
 def saucer_size(h):
     """1, 2 or 3 times as big: half of them the smallest, a quarter each of the others."""
     return max(1, WD.NOISE[h] >> 6)
+
+
+def saucer_hover(h, ticks):
+    """The height over the ground of the saucer with the hash h at a tick of the world (16 bits)."""
+    m = saucer_size(h)
+    t = ticks * (5 - m) + h & 0xFFFF
+    key = (t >> 8) + h
+    a, b = WD.NOISE[key & 255], WD.NOISE[(key + 1) & 255]
+    a, b = a >> 1 | (key & 1) << 7, b >> 1 | (key + 1 & 1) << 7     # the lower half and the upper in turn: never idle
+    s = R.SIN[((t & 255) >> 1) + 192 & 255] + 128               # slowly away from one, slowly up to the other
+    way = abs(b - a) * s >> 8
+    return SAUCER_LOW[m - 1] + ((a + way if b >= a else a - way) * SAUCER_RISE[m - 1] >> 8)
+
+
 # (ramp, level) of the sectors, which alternate: the upper faces, the lower ones, the shadow
 SAUCER_TOP_COLOURS = (("craft", 13), ("violet", 9))
 SAUCER_BOT_COLOURS = (("craft", 6), ("violet", 5))
@@ -195,11 +213,11 @@ def saucer_tiles(camtx, camtz, k, sd=EMPTY_SD, boom=None):
     return out
 
 
-def saucer_place(camx, camz, camh, k, c, tx, h):
+def saucer_place(camx, camz, camh, k, c, tx, h, spin):
     """(the saucer's height, its ground, project(dx, dz, high) -> a screen point)."""
     fx, fz = (camx & 255) * L.T >> 8, (camz & 255) * L.T >> 8
     ground = L.HMAP[((camz >> 8) + k) & L.MASK][tx]
-    alt = ground + SAUCER_HOVER[h >> 6 & 1]
+    alt = ground + saucer_hover(h, spin)
     relx = c * L.T - (L.TILESX // 2 * L.T - L.T // 2) - fx          # the tile's middle
     zb = L.ZNEAR + k * L.T + L.T // 2 - fz
 
@@ -216,7 +234,7 @@ def saucer_place(camx, camz, camh, k, c, tx, h):
 def saucer_points(camx, camz, camh, k, c, tx, h, spin, e=None):
     """The saucer's screen points: the rim (8), the top, the bottom, and four of the shadow; imploding
     (e: its age) all pulled towards its middle."""
-    alt, ground, project = saucer_place(camx, camz, camh, k, c, tx, h)
+    alt, ground, project = saucer_place(camx, camz, camh, k, c, tx, h, spin)
     phase = (2 * spin + h) & 255
     m = saucer_size(h)
     pull = 0 if e is None else e >> 1
@@ -251,8 +269,8 @@ def line(p, q):
     return barrel(p, q)
 
 
-def saucer_sparks(camx, camz, camh, k, c, tx, h, s, q):
-    alt, _, project = saucer_place(camx, camz, camh, k, c, tx, h)
+def saucer_sparks(camx, camz, camh, k, c, tx, h, spin, s, q):
+    alt, _, project = saucer_place(camx, camz, camh, k, c, tx, h, spin)
     ramp, level = SPARK_COLOURS[s >> 2]
     m = saucer_size(h)
     for a, _, w1, w2 in spark_lines(h, s, SC_SPARK_R0, SC_SPARK_LEN):
@@ -281,7 +299,7 @@ def saucers(camx, camz, camh, k, spin, q, sd=EMPTY_SD, boom=NO_BOOM):
     that implodes has no shadow and is white; then it is sparks."""
     for c, tx, h, e in saucer_tiles(camx >> 8, camz >> 8, k, sd, boom):
         if e is not None and e >= IMP_T:
-            yield from saucer_sparks(camx, camz, camh, k, c, tx, h, e - IMP_T, q)
+            yield from saucer_sparks(camx, camz, camh, k, c, tx, h, spin, e - IMP_T, q)
             continue
         ring, top, bottom, shadow = saucer_points(camx, camz, camh, k, c, tx, h, spin, e)
         if e is None:
@@ -297,7 +315,7 @@ def saucers(camx, camz, camh, k, spin, q, sd=EMPTY_SD, boom=NO_BOOM):
                     yield p, ramp, L.fogged(level, q)
 
 
-def saucer_probe(sd, camx, camz, tx_, fx_, tz_, fz_, high):
+def saucer_probe(sd, spin, camx, camz, tx_, fx_, tz_, fz_, high):
     """The block (bx, bz) of the saucer a point is inside the box of, else None. The point: tile and
     place in it (1/32) along x and z, height in units (a byte). The box is 16 m to each side of the
     middle in x and z, 9 m up and down (m = the size); the tiles are compared as bytes. The first
@@ -306,7 +324,7 @@ def saucer_probe(sd, camx, camz, tx_, fx_, tz_, fz_, high):
         oz = ((camz >> 8) + k) & L.MASK
         for c, tx, h, _ in saucer_tiles(camx >> 8, camz >> 8, k, sd):
             m = saucer_size(h)
-            alt = L.HMAP[oz][tx] + SAUCER_HOVER[h >> 6 & 1]
+            alt = L.HMAP[oz][tx] + saucer_hover(h, spin)
             dy = (high - alt + 128 & 255) - 128
             dx, dz = (tx - tx_ + 1) & 255, (oz - tz_ + 1) & 255
             if dx < 3 and dz < 3 and abs((dx << 5) - 16 - fx_) <= 16 * m and abs((dz << 5) - 16 - fz_) <= 16 * m \
@@ -320,7 +338,7 @@ def saucer_floor(s):
     camx, camz = F.cam_x(s), F.cam_z(s)
     v = ((camz & 255) * L.T >> 8) + F.SHIPREL
     h = s["alt"] >> 8 & 255
-    hit = saucer_probe(s["sd"], camx, camz, camx >> 8 & 255, (camx & 255) >> 3, (camz >> 8) + (v >> 5) & 255, v & 31, h)
+    hit = saucer_probe(s["sd"], s["spin"], camx, camz, camx >> 8 & 255, (camx & 255) >> 3, (camz >> 8) + (v >> 5) & 255, v & 31, h)
     return h + 1 if hit else None
 
 
@@ -442,7 +460,7 @@ def shot_steps(s, joy):
     for i in reversed(range(SHOTS)):                    # the last first, as the 6502 does
         x, z, alt, _, _, _, life = shots[i]
         if life:
-            hit = saucer_probe(tuple(sd), camx, camz, x >> 8 & 255, (x & 255) >> 3, z >> 8 & 255, (z & 255) >> 3, alt >> 8 & 255)
+            hit = saucer_probe(tuple(sd), s["spin"], camx, camz, x >> 8 & 255, (x & 255) >> 3, z >> 8 & 255, (z & 255) >> 3, alt >> 8 & 255)
             if hit:
                 idx = (hit[0] ^ hit[1]) & 7
                 a, b = sd[idx]
@@ -630,7 +648,7 @@ def arrive(s):
 def tick(state, joy):
     """One video frame of flying (ref/lander_fly.py fly_step without shots)."""
     s = dict(state)
-    spin = (state["spin"] + 1) & 255            # the saucers turn on, whatever else starts anew
+    spin = (state["spin"] + 1) & 0xFFFF         # the saucers turn on, whatever else starts anew
     if s["boom"][0]:                            # a burst goes on
         s["boom"] = (s["boom"][0] - 1,) + tuple(s["boom"][1:])
     exhaust, fresh, burst = (0, 0, 0), False, False
@@ -656,6 +674,7 @@ def tick(state, joy):
         exhaust = engine(s, joy)
     if not fresh:
         s["plume"], s["rng"] = PL.step(s["plume"], s["rng"], *exhaust, burst)
+    s["spin"] = spin
     before = s["mode"]
     s["emit"] = exhaust[0]
     F._contact(s)
@@ -664,7 +683,6 @@ def tick(state, joy):
     if s["mode"] == F.LANDED:
         arrive(s)
     shot_steps(s, joy)
-    s["spin"] = spin
     return s
 
 

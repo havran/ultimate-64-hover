@@ -1,4 +1,4 @@
-; The saucers: stationary, spinning, hovering over the land (spec: saucers() in mega/ref_land.py).
+; The saucers: spinning over the land, climbing and sinking (spec: saucers() in mega/ref_land.py).
 ;
 ;   saucer_row   after the tiles of row krow: the saucers whose tile lies in it (part of draw_land)
 ;
@@ -134,8 +134,8 @@ sc_draw
         lda sc_hit              ; looking for a crash, not drawing: saucer_hit.asm
         beq +
         jmp sc_test
-+       jsr sc_alt_phase
-        jsr sc_size
++       jsr sc_size
+        jsr sc_alt_phase
         lda sc_boom             ; imploding: pulled in, halved (age >> 1) times
         beq +
         sec
@@ -277,16 +277,80 @@ sc_fnext
         bne sc_face
         rts
 
+; The height over the ground -> A (saucer_hover() in the reference): smoothly from one random height to the
+; next, each taking 256 / (5 - m) ticks, then scaled to the size's range.
+sc_hover
+        lda sc_h                ; t = ticks * (5 - m) + hash; the heights: the noise at (t >> 8) + hash and the next
+        sta sc_u
+        sta sc_v
+        ldx sc_m
+-       clc
+        lda sc_u
+        adc spin
+        sta sc_u
+        lda sc_v
+        adc spinh
+        sta sc_v
+        inx
+        cpx #5
+        bne -
+        tay
+        jsr sc_level
+        sta sc_w
+        iny
+        jsr sc_level
+        sec
+        sbc sc_w
+        php                     ; carry: up
+        bcs +
+        eor #$ff
+        adc #1
++       sta sc_t
+        lda sc_u                ; the way gone, 0 .. 255: half a turn of the sine
+        lsr a
+        clc
+        adc #192
+        tay
+        lda sintab,y
+        eor #$80
+        tay
+        lda sc_t
+        jsr umul
+        lda sc_w
+        plp
+        bcs +
+        sbc prod + 1            ; (the carry is clear: one more)
+        clc
+        adc #1
+        jmp ++
++       clc
+        adc prod + 1
++       ldx sc_m
+        ldy sc_rises - 1,x
+        jsr umul
+        lda prod + 1
+        clc
+        adc sc_lows - 1,x
+        rts
+; the random height Y, 0 .. 255: in the lower half and in the upper in turn
+sc_level
+        lda noisetab,y
+        pha
+        tya
+        lsr a
+        pla
+        ror a
+        rts
+sc_lows  .byte SC_LOW1, SC_LOW2, SC_LOW3
+sc_rises .byte SC_RISE1, SC_RISE2, SC_RISE3
+
 ; ------------------------------------------------------------ pieces that live in engine.asm's holes
         .section sc_hole_b
 sc_alt_phase
-        lda sc_ground           ; its height: the ground and 48 or 64
+        jsr sc_hover            ; its height: over the ground
         clc
-        adc #SC_HOVER0
-        bit sc_h
-        bvc +
-        adc #SC_HOVER1 - SC_HOVER0
-+       sta sc_alt
+        adc sc_ground
+        sta sc_alt
         lda spin                ; the phase of the rim
         asl a
         clc
@@ -710,8 +774,9 @@ sp_r1   = sc_ph                         ; twice the distances of its ends
 sp_r2   = sc_c
 sp_slot = sc_hv                         ; (the craft's) the point
 fs_cy   = sc_ground                     ; (the craft's) the line of its centre
-        .cerror BOOMV + 6 > $0300, "the burst's variables do not fit page 2"
-spin    = SCV                   ; ticks of the world, wrapping: the saucers' turn
+spinh   = BOOMV + 6                     ; spin's high byte
+        .cerror BOOMV + 7 > $0300, "the burst's variables do not fit page 2"
+spin    = SCV                   ; ticks of the world (high byte: spinh): the saucers' turn and height
 sc_oz   = SCV + 1               ; words
 sc_x0   = SCV + 3
 sc_tx   = SCV + 5

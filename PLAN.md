@@ -32,17 +32,15 @@ reference, then ue2emu and the real Ultimate.
 | 22 | Free memory: the row setup between two picture lines as two loops (680 bytes unrolled, now about 130; 215 cycles longer, taken from the wait at the line's end), the start-up code out of the resident region, the rotation's table patches as a loop, two routines into the alignment holes. Region 1: 776 bytes free (was 6), region 2: 33 (was 0) | py65 (quick, PAL and NTSC; every row of the picture starts on its cycle); the real Ultimate: picture OK (user), Restore not reported |
 | 23 | The joystick's fire starts the game from the start screen, as SPACE does (it waits until the button is up again) | py65 (`test_start.py`), the real Ultimate (user) |
 | 24 | The demo lands on two pads (59 s, was nine in 333 s), then the start screen comes back and starts it again after 10 s without a key; the tape is 1 KB (was 5.4) | py65 (quick, PAL and NTSC), the real Ultimate (user; one round read over the network: starts by itself, two pads, start screen, again) |
-| 25 | The victory scene after the ninth pad: the craft, large and in detail (219 points, 101 faces), turns over moving stars on the whole screen, borders included (384 x 128 pixels, 16 colours), until SPACE or fire. The world's heights are packed now (16 KB as 4), which made room for the scene (14 KB as 7) | py65 (`test_victory.py`: 48 pictures exact, every pixel on its cycle in PAL and NTSC; `test_over.py`: the way there and back); the real Ultimate, PAL: the picture on its own OK (user), 18.4 pictures/s; from the game 18.9 (both measured), the picture not reported; NTSC not looked at |
-| 26 | High scores: eight places, three letters by the stick or the keys, after a game won or lost (a lost game goes back to the start screen) and by F3 on the start screen; kept in the REU | py65 (`test_over.py`); the real Ultimate: uploaded, not reported yet |
+| 25 | The victory scene after the ninth pad: the craft, large and in detail (219 points, 101 faces), turns over moving stars on the whole screen, borders included (384 x 128 pixels, 16 colours), until SPACE or fire. The world's heights are packed now (16 KB as 4), which made room for the scene (14 KB as 7) | py65 (`test_victory.py`: 48 pictures exact, every pixel on its cycle in PAL and NTSC; `test_over.py`: the way there and back); the real Ultimate, PAL: the picture on its own OK (user), 18.4 pictures/s; from the game 18.9 (both measured), NTSC works very well (user) |
+| 26 | High scores: eight places, three letters by the stick or the keys, after a game won or lost (a lost game goes back to the start screen) and by F3 on the start screen; kept in the REU | py65 (`test_over.py`); the real Ultimate: in use in NTSC (user) |
+| 27 | Saucers climb and sink at random, each in its own rhythm, the heights by turns in the lower and the upper half of their range (the first version idled now and then: user): 28 to 109 units over the ground (small; medium 36 to 105, big 49 to 104), 31 units a second on average, 95 at most (medium 20 and 65, big 11 and 35; computed on the reference). Shots and crashes follow. The small one over pad 6 has to be shot down or timed: wanted (user). New demo: two pads, 12 saucers, 82 s | py65 (quick, PAL and NTSC; the whole demo's states, `test_demo.py`); the real Ultimate: looks good (user), the new demo not reported |
 
 Releases on GitHub: v0.2.0; test releases v0.1.0 to v0.1.8.
 
 ## Next (asked for)
 
-- Saucers climb and sink, with a share of chance, so that one can fly into the craft's way: between a lowest and a
-  highest height, each at its own speed, the small ones the fastest, the big ones the slowest.
-
-Free: region 1 758 bytes, region 2 33, the load image about 8 KB.
+Nothing asked for at the moment. Free: region 1 624 bytes, region 2 33, the load image about 8 KB.
 
 ## Later (ideas, not decided yet)
 

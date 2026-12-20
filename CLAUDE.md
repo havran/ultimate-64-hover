@@ -58,7 +58,7 @@ The game lives in `mega/`; the root folder holds earlier stages (cube, ships, sp
   200 / big 100. Score 16-bit, 5 digits. The HUD redraws only when `m_dirty` is set.
 - **Demo**: F1 on the start screen, or 10 s without a key there. A tape of (stick bits, tick count) pairs (`mega/demo.tape`,
   made by `mega/demo_pilot.py` on the reference) is copied to REU bank 2 at start; `demo_in`
-  replays it: two pads, about a minute. Its end, the button, `=` or SPACE restarts (below).
+  replays it: two pads, 82 s. Its end, the button, `=` or SPACE restarts (below).
 - **Restart**: `init` copies the program as loaded ($0801 to `image_end`) to REU bank 2 at `$2000`.
   RUN/STOP + RESTORE (`nmi_stop`) or ending the demo calls `restart`: the image back by DMA, `WARM = 1`,
   the start screen shows its list at once.
@@ -71,6 +71,9 @@ The game lives in `mega/`; the root folder holds earlier stages (cube, ships, sp
   unpacked over the game at `$0801`; SPACE or fire jumps to `$0100`, where `scene_go` left the code that brings the game back.
 - **High scores** (`hiscore.asm`): 8 entries, three letters by the stick or the keys, F3 on the start screen. Only in
   the REU (bank 2, `$1F00`, with a check sum): gone when the machine is switched off.
+- **Saucers climb and sink** (`saucer_hover`, `sc_hover`): from one noise value to the next along a sine, 256 / (5 - size)
+  ticks each, the lower and the upper half of the range in turn, by the 16-bit tick count `spin` / `spinh` (`$02FF`) and the hash; nothing is stored. `spin` starts at 0 with the
+  program, so the demo's tape meets them where the planner did: plan it anew after any change of this.
 - **Bursts** (saucer shot down: `ex_t/ex_bx/ex_bz`; crashed craft: by `f_timer`): 24 ticks, an
   implosion (8 ticks, points halved every two) then 16 sparks (`bline` from guns.asm, lines 2 px thick).
 - **Start screen** (`start.asm`): detects PAL/NTSC, Ultimate, turbo and REU, shows a checklist,
@@ -92,7 +95,7 @@ The game lives in `mega/`; the root folder holds earlier stages (cube, ships, sp
 | `$FD00-$FF5F` | per-row extents (oldmin, oldmax, innl, innr); `$FF60-$FFF9` rectangles |
 | REU | bank 0 coarse heights, bank 1 radar rows, bank 2 demo tape (offset 0), high scores (`$1F00`) and the program's image (`$2000`) |
 
-Free memory: the load image has about 5 KB below `$8C00` and 3 KB up to `$CFFF`, region 1 has 758 B (`region1_end` to the character set), region 2 33 B, the
+Free memory: the load image has about 5 KB below `$8C00` and 3 KB up to `$CFFF`, region 1 has 624 B (`region1_end` to the character set), region 2 33 B, the
 drawing under the I/O ~8 B, engine.asm's holes (sections `sc_hole_a` .. `d`) a few. The start-up
 code (`cold_start` on) lies in the picture's memory, not in region 1 (check
 `.cerror` messages and `mega/land.lbl`). The stack page and page 3 hold code copied by `start_up`.
@@ -156,7 +159,7 @@ test_land.py       py65 tests against the reference; test_start.py the start scr
 victory.asm        the victory scene, a program of its own; ref_victory.py its spec, gen_victory.py its tables,
                    test_victory.py; pack.py and unpack.asm the packer (world.pack, victory.pack)
 hiscore.asm        the high scores; test_over.py the end of a game, won and lost
-demo_pilot.py      autopilot that makes demo.tape
+demo_pilot.py      autopilot that makes demo.tape; test_demo.py flies the whole tape on the 6502 code (~5 min)
 joytest.asm        standalone test of both joystick ports (arrows, three buttons, POT values)
 run.py, upload.py  the real Ultimate (REST, FTP); capture.py (video stream, not working on 3.15a)
 gen_ide.py, ide_import.py   X64 IDE character project

@@ -84,7 +84,10 @@ fly_start
         jsr plume_clear
         jmp shots_clear
 
-step    inc spin                ; the saucers turn
+step    inc spin                ; the saucers turn, climb and sink
+        bne +
+        inc spinh
++
         lda ex_t                ; a saucer's burst goes on
         beq +
         dec ex_t

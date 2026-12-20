@@ -49,7 +49,8 @@ show a phantom key; use one or the other at a time.)
 
 - The shots fly where the nose points, up to eight in the air, so a tilted craft shoots into the
   ground. They destroy nothing yet.
-- Saucers hover over the land, turning on the spot, with a shadow on the ground. They are the first
+- Saucers turn over the land, with a shadow on the ground, and climb and sink at random, into your way too:
+  the small ones fast, the big ones slowly. They are the first
   enemies. They come in three sizes, they are solid (flying into one is a crash) and three shots
   bring one down: it implodes and bursts into sparks, the bigger the saucer the bigger the burst.
   They are back after the next crash. A saucer shot down scores 300 (the small ones, the hardest to
@@ -68,7 +69,7 @@ show a phantom key; use one or the other at a time.)
 - After a game won or lost the high scores come up: enter three letters with the stick (up, down, fire) or
   the keys. **F3** on the start screen shows them. They are kept in the REU until the machine is switched off.
 - **Demo**: press **F1** on the start screen (or touch no key for 10 seconds) and the craft flies itself: it shoots the saucers on its
-  way and lands on two pads (about a minute), then the start screen comes back, which starts the demo
+  way and lands on two pads (a minute and a half), then the start screen comes back, which starts the demo
   again after 10 seconds. The joystick's **button**, the **=** key or **SPACE** ends it sooner (moving the stick does not). The flight is a tape of stick positions in the REU
   (`mega/demo.tape`, made by `mega/demo_pilot.py` on the reference, so it is exactly what the
   reference does).

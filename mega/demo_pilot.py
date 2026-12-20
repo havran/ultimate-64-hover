@@ -61,8 +61,13 @@ for _bx in range(64):
         _tx, _tz = _bx << 3 | _h & 7, _bz << 3 | _h >> 3 & 7
         if L.HMAP[_tz][_tx]:
             SAUCERS.append({"tx": _tx, "tz": _tz, "m": G.saucer_size(_h), "bx": _bx, "bz": _bz,
-                            "alt": L.HMAP[_tz][_tx] + G.SAUCER_HOVER[_h >> 6 & 1],
+                            "ground": L.HMAP[_tz][_tx], "h": _h,
                             "x": _tx + 0.5, "z": _tz + 0.5})
+
+
+def height_of(sc, s, ahead=0):
+    """A saucer's height so many ticks from now."""
+    return sc["ground"] + G.saucer_hover(sc["h"], s["spin"] + ahead)
 
 
 def alive(s, sc):
@@ -104,14 +109,15 @@ def ceiling(s, a, b, ignore=None, ahead=16.0):
     top = 0
     close = [sc for sc in SAUCERS if alive(s, sc) and sc is not ignore and abs(wrap(sc["x"] - a[0])) < ahead + 4
              and abs(wrap(sc["z"] - a[1])) < ahead + 4]
+    tops = [(sc, max(height_of(sc, s, t) for t in range(0, 101, 20)) + G.SAUCER_REACH * sc["m"]) for sc in close]
     for i in range(n + 1):
         px, pz = a[0] + u[0] * i, a[1] + u[1] * i
         for dx in (-1, 0, 1):
             for dz in (-1, 0, 1):
                 top = max(top, tile_top(int(px) + dx, int(pz) + dz))
-        for sc in close:
+        for sc, high in tops:
             if abs(wrap(sc["x"] - px)) < sc["m"] + 1.6 and abs(wrap(sc["z"] - pz)) < sc["m"] + 1.6:
-                top = max(top, sc["alt"] + G.SAUCER_REACH * sc["m"])
+                top = max(top, high)
     return top
 
 
@@ -259,11 +265,13 @@ def attack(f, sc, d, lat, dalt, dacc, nacc, fire_ticks=70):
     perp = (-dv[1], dv[0])
     S = (sc["x"], sc["z"])
     W = (S[0] - dv[0] * dacc + perp[0] * lat, S[1] - dv[1] * dacc + perp[1] * lat)
-    alt_goal = sc["alt"] + dalt
+    def level(s, ahead=12):
+        return height_of(sc, s, ahead) + dalt
+
     # A: to the start of the run, at the saucer's height, then the nose along the run
     def alt_fn(s):
         floor_ahead = ceiling(s, pos(s), W, ignore=sc) + CLEAR // 2
-        return max(alt_goal, min(F.ALT_MAX - 5, floor_ahead)) if dist(pos(s), W) > 3 else alt_goal
+        return max(level(s), min(F.ALT_MAX - 5, floor_ahead)) if dist(pos(s), W) > 3 else level(s)
     if not goto(f, W, alt_fn, tol=0.45, vmax=0.015, limit=600, ignore=sc):
         return False
     # B: the nose round (the stick pushes on at the same time), and speed up
@@ -271,6 +279,7 @@ def attack(f, sc, d, lat, dalt, dacc, nacc, fire_ticks=70):
     n = 0
     while n < 40 and (n < nacc or f.s["yaw"] != want_yaw):
         s = f.s
+        alt_goal = level(s)
         joy = choose(s, lambda e: abs(e["alt"] / 256.0 - alt_goal) + 3 * abs(e["vy"]) / 256.0, k=3, sticks=[bits])
         f.tick(joy)
         n += 1
@@ -286,6 +295,7 @@ def attack(f, sc, d, lat, dalt, dacc, nacc, fire_ticks=70):
         ahead = r[0] * dv[0] + r[1] * dv[1]
         if ahead < 0.6 * sc["m"] + 0.4:
             return False                                    # too close: it would be a crash
+        alt_goal = level(s)
         extra = SHOT if abs(s["tilt"]) <= 4 and s["mode"] == F.FLYING and in_sight(s, sc) else 0
         joy = choose(s, lambda e: abs(alt_stop(e) - alt_goal), k=3, sticks=[0], extra=extra)
         f.tick(joy)

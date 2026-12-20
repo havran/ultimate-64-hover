@@ -808,6 +808,7 @@ start_up
         sta lastvbl
         sta late
         sta spin
+        sta spinh
         sta sc_hit
         jsr game_new
         lda #$ff
